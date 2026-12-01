@@ -1,0 +1,118 @@
+name: Compilar escritorio (Nuitka, Linux y Windows)
+
+# Familias de discontinuidades - Copyright (c) 2026 FGBASTANTE
+# Licencia: PolyForm Noncommercial License 1.0.0 (LICENSE.txt)
+#
+# El repositorio debe contener: familias_discontinuidades.py, generar_licencias.py,
+# LICENSE.txt, icono.ico, icono.png y, opcionalmente, la carpeta licencias_extra/.
+# Cada trabajo genera un artefacto (zip) con el ejecutable, LICENSE.txt y
+# LICENCIAS_TERCEROS.txt.
+#
+# Se lanza a mano: Actions → «Compilar escritorio (Nuitka, Linux y Windows)» →
+# Run workflow.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  # ---------------------------------------------------------
+  # TRABAJO 1: Ejecutable para Linux (.bin)
+  # ---------------------------------------------------------
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk patchelf ccache
+
+      - name: Instalar librerías de Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install nuitka zstandard numpy matplotlib
+
+      - name: Licencias de terceros (componentes de Python)
+        run: python generar_licencias.py
+
+      - name: Compilar con Nuitka (Linux)
+        run: >
+          python -m nuitka --onefile --assume-yes-for-downloads
+          --enable-plugin=tk-inter --enable-plugin=no-qt
+          --include-distribution-metadata=numpy
+          --include-distribution-metadata=matplotlib
+          --include-data-files=LICENSE.txt=LICENSE.txt
+          --include-data-files=LICENCIAS_TERCEROS.txt=LICENCIAS_TERCEROS.txt
+          --include-data-files=icono.png=icono.png
+          --linux-icon=icono.png
+          --output-filename=FamiliasDiscontinuidades.bin
+          --output-dir=dist familias_discontinuidades.py
+
+      - name: Licencias de terceros (añade las bibliotecas del sistema incluidas)
+        run: python generar_licencias.py --sistema dist/familias_discontinuidades.dist
+
+      - name: Preparar paquete
+        run: |
+          mkdir paquete
+          cp dist/FamiliasDiscontinuidades.bin LICENSE.txt LICENCIAS_TERCEROS.txt paquete/
+
+      - name: Subir ejecutable Linux
+        uses: actions/upload-artifact@v6
+        with:
+          name: FamiliasDiscontinuidades-linux
+          path: paquete/
+
+  # ---------------------------------------------------------
+  # TRABAJO 2: Ejecutable para Windows (.exe)
+  # ---------------------------------------------------------
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Instalar librerías de Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install nuitka zstandard numpy matplotlib
+
+      - name: Licencias de terceros
+        run: python generar_licencias.py
+
+      - name: Compilar con Nuitka (Windows)
+        run: >
+          python -m nuitka --onefile --mingw64 --assume-yes-for-downloads
+          --windows-console-mode=disable
+          --enable-plugin=tk-inter --enable-plugin=no-qt
+          --include-distribution-metadata=numpy
+          --include-distribution-metadata=matplotlib
+          --include-data-files=LICENSE.txt=LICENSE.txt
+          --include-data-files=LICENCIAS_TERCEROS.txt=LICENCIAS_TERCEROS.txt
+          --include-data-files=icono.png=icono.png
+          --windows-icon-from-ico=icono.ico
+          --product-name="Familias de discontinuidades" --file-version=1.0
+          --copyright="(c) 2026 FGBASTANTE"
+          --output-filename=FamiliasDiscontinuidades.exe
+          --output-dir=dist familias_discontinuidades.py
+
+      - name: Preparar paquete
+        shell: bash
+        run: |
+          mkdir paquete
+          cp dist/FamiliasDiscontinuidades.exe LICENSE.txt LICENCIAS_TERCEROS.txt paquete/
+
+      - name: Subir ejecutable Windows
+        uses: actions/upload-artifact@v6
+        with:
+          name: FamiliasDiscontinuidades-windows
+          path: paquete/
