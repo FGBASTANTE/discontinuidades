@@ -39,7 +39,7 @@ PROJECT_FORMAT = "familias_discontinuidades/proyecto"
 PROJECT_VERSION = 1
 
 PROGRAM_NAME = "Familias de discontinuidades"
-VERSION = "1.1"
+VERSION = "1.2"
 COPYRIGHT = "© 2026 FGBASTANTE"
 # licencia del propio programa (texto completo en LICENSE.txt); los componentes de
 # terceros tienen las suyas (LICENCIAS_TERCEROS.txt)
@@ -1248,6 +1248,185 @@ def assigned_rows(data, result, w, comments, num):
                 f.append(ISRM_LABELS[k][1].get(v, (v, ""))[0] if v else "")
         filas.append(f)
     return filas
+
+
+
+# ----------------------------------------------------------------------------
+# Fichas de consulta de la plantilla ISRM
+# ----------------------------------------------------------------------------
+REFERENCIAS = {
+    "isrm": ("ISRM (1978). Suggested methods for the quantitative description of "
+             "discontinuities in rock masses. Int. J. Rock Mech. Min. Sci. & Geomech. "
+             "Abstr. 15(6), 319–368.", "https://doi.org/10.1016/0148-9062(78)91472-9"),
+    "barton": ("Barton, N. y Choubey, V. (1977). The shear strength of rock joints in "
+               "theory and practice. Rock Mechanics 10(1–2), 1–54 (figura de los diez "
+               "perfiles tipo de JRC).", "https://doi.org/10.1007/BF01261801"),
+    "tse": ("Tse, R. y Cruden, D. M. (1979). Estimating joint roughness coefficients. "
+            "Int. J. Rock Mech. Min. Sci. & Geomech. Abstr. 16(5), 303–307.",
+            "https://doi.org/10.1016/0148-9062(79)90241-9"),
+}
+
+ISRM_INFO = {
+    "d": ("Distancia en la línea de detalle",
+          ["Distancia (m) desde el origen de la cinta hasta el punto en que la "
+           "discontinuidad corta la línea de detalle (scanline).",
+           "Con ella se calcula el espaciado de cada familia: espaciado aparente entre "
+           "medidas consecutivas de la familia × |cos δ|, con δ el ángulo entre la línea "
+           "y la normal de la familia. Requiere indicar en la estación el método «línea "
+           "de detalle», su orientación y su longitud.",
+           "Se muestra sola cuando la estación elegida usa línea de detalle; en «Campos "
+           "visibles» puede fijarse en «siempre» o «nunca»."], [], ["isrm"]),
+    "p": ("Persistencia",
+          ["Longitud de la traza de la discontinuidad en el afloramiento. Si algún "
+           "extremo queda oculto, la persistencia real puede ser mayor (véanse las "
+           "terminaciones)."],
+          [("< 1 m", "Muy baja"), ("1–3 m", "Baja"), ("3–10 m", "Media"),
+           ("10–20 m", "Alta"), ("> 20 m", "Muy alta")], ["isrm"]),
+    "t": ("Terminaciones",
+          ["Cómo acaba cada uno de los dos extremos de la traza: x, en roca intacta; "
+           "d, contra otra discontinuidad; o, oculto (fuera del afloramiento o "
+           "cubierto).",
+           "Índice de terminación Tr = 100 · Σx / (Σx + Σd + Σo): porcentaje de "
+           "extremos que terminan en roca. Un Tr alto indica más puentes de roca intacta "
+           "entre discontinuidades."],
+          [("xx", "Los dos extremos en roca"), ("xd", "Uno en roca y otro contra una "
+                                                     "discontinuidad"),
+           ("xo", "Uno en roca y otro oculto"), ("dd", "Los dos contra discontinuidades"),
+           ("do", "Uno contra una discontinuidad y otro oculto"),
+           ("oo", "Los dos ocultos")], ["isrm"]),
+    "ap": ("Apertura",
+           ["Distancia perpendicular entre las paredes de una discontinuidad abierta, "
+            "con aire o agua entre ellas. Si hay relleno, su grosor se anota en "
+            "«Espesor del relleno»."],
+           [("< 0,1 mm", "Muy cerrada"), ("0,1–0,25 mm", "Cerrada"),
+            ("0,25–0,5 mm", "Parcialmente abierta (las tres primeras: «cerradas»)"),
+            ("0,5–2,5 mm", "Abierta"),
+            ("2,5–10 mm", "Moderadamente ancha (estas dos: «con hueco»)"),
+            ("> 10 mm", "Ancha; ISRM distingue además muy ancha (10–100 mm), "
+                        "extremadamente ancha (100–1000 mm) y cavernosa (> 1 m)")],
+           ["isrm"]),
+    "rug": ("Rugosidad (clase ISRM)",
+            ["Se describe a dos escalas: la intermedia (decímetros a metros), que da el "
+             "perfil escalonado, ondulado o plano, y la pequeña (milímetros a "
+             "centímetros), que da la superficie rugosa, lisa o pulida (con estrías de "
+             "deslizamiento). Las nueve clases van de mayor (I) a menor (IX) rugosidad.",
+             "«Pulida» solo si hay pruebas de deslizamiento previo (estrías, espejo de "
+             "falla)."],
+            [(c, d) for c, _, d in _RUG], ["isrm"]),
+    "jrc": ("JRC (coeficiente de rugosidad de la junta)",
+            ["Se estima comparando un perfil de unos 10 cm de la superficie con los "
+             "perfiles tipo de Barton y Choubey (1977), también reproducidos en ISRM "
+             "(1978).",
+             "Los perfiles de esta ficha son ilustrativos y los genera el programa: perfil "
+             "aleatorio autoafín de 100 mm cuya Z2 (raíz media cuadrática de la "
+             "pendiente, con Δx = 0,5 mm) corresponde al JRC según Tse y Cruden (1979): "
+             "JRC = 32,2 + 32,47 · log10 Z2. No son los perfiles de Barton y Choubey; "
+             "para comparar con la referencia, consúltese su figura original.",
+             "El JRC disminuye al aumentar la longitud considerada (efecto de escala)."],
+            [], ["barton", "tse", "isrm"]),
+    "rel": ("Relleno",
+            ["Material entre las paredes. ISRM recomienda describir su mineralogía, "
+             "granulometría, humedad y, si es arcilloso, su consistencia."],
+            [("Limpia", "Sin relleno"),
+             ("Duro", "No reblandecible: calcita, cuarzo, epidota, óxidos de hierro"),
+             ("Reblandec.", "Duro reblandecible: yeso, anhidrita, roca alterada"),
+             ("Blando", "Arcilla, limo, panizo de falla (gouge)")], ["isrm"]),
+    "er": ("Espesor del relleno",
+           ["Distancia perpendicular entre las paredes de una discontinuidad rellena. "
+            "Junto con el tipo de relleno condiciona la resistencia al corte: con "
+            "espesores grandes controla el relleno, no las paredes."],
+           [("< 1 mm", ""), ("1–5 mm", ""), ("5–20 mm", ""), ("> 20 mm", "")], ["isrm"]),
+    "alt": ("Meteorización de las paredes",
+            ["Grados ISRM (1978) aplicados a la roca de las paredes de la "
+             "discontinuidad."],
+            [("I – Sana", "Sin signos visibles de meteorización; como mucho, ligera "
+                          "decoloración en las superficies de discontinuidad mayores"),
+             ("II – Ligeramente", "La decoloración indica meteorización de la roca y de "
+                                  "las superficies; puede estar algo más débil que sana"),
+             ("III – Moderadamente", "Menos de la mitad descompuesta o desintegrada a "
+                                     "suelo; la roca sana o decolorada forma un esqueleto "
+                                     "continuo o núcleos"),
+             ("IV – Muy", "Más de la mitad descompuesta o desintegrada a suelo; la roca "
+                          "sana o decolorada queda como esqueleto discontinuo o núcleos"),
+             ("V – Completamente", "Toda descompuesta o desintegrada a suelo; se "
+                                   "conserva la estructura original"),
+             ("VI – Suelo residual", "Toda convertida en suelo; destruidas la estructura "
+                                     "y la fábrica, sin transporte significativo")],
+            ["isrm"]),
+    "res": ("Resistencia de las paredes",
+            ["Estimación de campo de la resistencia a compresión simple de la roca de "
+             "las paredes (ISRM). El martillo Schmidt sobre la pared permite estimar "
+             "JCS."],
+            [("R0 (0,25–1 MPa)", "Se marca con la uña"),
+             ("R1 (1–5 MPa)", "Se desmorona con golpes firmes de la punta del martillo; "
+                              "se raspa con navaja"),
+             ("R2 (5–25 MPa)", "Se raspa con navaja con dificultad; un golpe firme con "
+                               "la punta del martillo deja marcas poco profundas"),
+             ("R3 (25–50 MPa)", "No se raspa con navaja; un golpe firme del martillo la "
+                                "rompe"),
+             ("R4 (50–100 MPa)", "Hace falta más de un golpe de martillo para romperla"),
+             ("R5 (100–250 MPa)", "Hacen falta muchos golpes de martillo"),
+             ("R6 (> 250 MPa)", "El martillo solo arranca esquirlas")], ["isrm"]),
+    "agua": ("Agua",
+             ["Estado de la discontinuidad en el momento de la observación. Son los "
+              "cuatro estados habituales en las clasificaciones; ISRM (1978) propone "
+              "además seis clases para discontinuidades con y sin relleno."],
+             [("Seca", "Paredes secas, sin indicios de flujo"),
+              ("Húmeda", "Humedad o manchas, sin agua libre"),
+              ("Goteo", "Gotas ocasionales o continuas"),
+              ("Flujo", "Flujo continuo (estimar caudal en L/min y, si procede, "
+                        "presión)")], ["isrm"]),
+}
+
+JRC_DX = 0.5            # mm: intervalo de muestreo de la correlación de Tse y Cruden
+
+
+def z2_perfil(y, dx=JRC_DX):
+    """Z2: raíz media cuadrática de la pendiente de un perfil muestreado cada dx."""
+    return float(np.sqrt(np.mean((np.diff(y) / dx) ** 2)))
+
+
+def jrc_de_z2(z2):
+    """JRC = 32,2 + 32,47 log10 Z2 (Tse y Cruden, 1979)."""
+    return 32.2 + 32.47 * np.log10(z2)
+
+
+def z2_de_jrc(jrc):
+    return 10.0 ** ((jrc - 32.2) / 32.47)
+
+
+def perfil_jrc(jrc, rng=None, longitud=100.0, dx=JRC_DX, hurst=0.7):
+    """Perfil ilustrativo (x, y en mm) con el JRC pedido: ruido autoafín (síntesis
+    espectral, exponente de Hurst «hurst»), sin tendencia, escalado para que su Z2
+    corresponda al JRC según Tse y Cruden (1979). No reproduce ningún perfil tipo."""
+    rng = np.random.default_rng() if rng is None else rng
+    n = int(round(longitud / dx)) + 1
+    m = 2 * n
+    f = np.fft.rfftfreq(m, d=dx)
+    amp = np.zeros_like(f)
+    amp[1:] = f[1:] ** (-(hurst + 0.5))
+    fase = rng.uniform(0, 2 * np.pi, len(f))
+    y = np.fft.irfft(amp * np.exp(1j * fase), n=m)[:n]
+    x = np.arange(n) * dx
+    y = y - np.polyval(np.polyfit(x, y, 1), x)
+    y *= z2_de_jrc(max(jrc, 0.0)) / z2_perfil(y, dx)
+    return x, y - y.mean()
+
+
+def esquemas_rugosidad(n=161):
+    """Perfiles esquemáticos de las nueve clases ISRM (x de 0 a 1, y relativa):
+    {clase: (x, y, pulida)}."""
+    rng = np.random.default_rng(7)
+    x = np.linspace(0.0, 1.0, n)
+    escalon = 0.16 * (np.clip((x * 3) % 1 * 6 - 4.5, 0, 1) + np.floor(x * 3)) - 0.24
+    formas = {"E": escalon, "O": 0.10 * np.sin(2 * np.pi * 1.5 * x), "P": 0.0 * x}
+    ruido = np.convolve(rng.normal(0, 1, n + 4), np.ones(5) / 5, "valid")[:n]
+    sup = {"R": 0.035, "L": 0.008, "P": 0.0}
+    out = {}
+    for c, _, _ in _RUG:
+        p, q = rugosidad_partes(c)
+        out[c] = (x, formas[p] + sup[q] * ruido / np.std(ruido), q == "P")
+    return out
 
 __all__ = [n for n in list(globals())
            if not n.startswith("__") and n not in ("datetime", "os", "np",

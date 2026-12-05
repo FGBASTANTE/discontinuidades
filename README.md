@@ -115,6 +115,18 @@ sus coordenadas y, opcionalmente, sus datos geotécnicos.
 | Meteorización (`alt`) y resistencia (`res`) de las paredes | I–VI (ISRM 1978); R0–R6 |
 | Agua (`agua`) | seca, húmeda, goteo, flujo |
 
+Cada campo tiene una **ficha de consulta** (botón «?»): definición y clases ISRM,
+identificación de campo de la resistencia (R0–R6), grados de meteorización, esquemas
+de las nueve clases de rugosidad y de las terminaciones, y referencias con DOI. La
+ficha del JRC muestra perfiles ilustrativos de 100 mm con escala y un generador de
+perfiles con el JRC elegido: los genera el programa con la correlación de Tse y
+Cruden (1979), JRC = 32,2 + 32,47 · log10 Z2 (Δx = 0,5 mm); no son los perfiles tipo
+de Barton y Choubey (1977), que se citan para la comparación de referencia.
+
+La distancia en la línea de detalle se muestra sola cuando la estación elegida usa
+ese método; con «Campos…» puede fijarse en siempre o nunca, y ocultarse cualquier
+otro campo.
+
 Con los datos ISRM, el informe y el CSV de datos con familia incluyen:
 
 - por familia: espaciado real (espaciado aparente entre medidas consecutivas de la

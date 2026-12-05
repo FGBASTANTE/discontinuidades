@@ -67,6 +67,7 @@ import tkinter.font as tkfont
 
 import numpy as np
 import matplotlib
+import matplotlib.patches
 
 matplotlib.use("TkAgg")
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
@@ -213,9 +214,13 @@ class Wheel(tk.Canvas):
 class ISRMPanel(ttk.Frame):
     """Plantilla ISRM de la libreta de campo: descripción geotécnica de la
     discontinuidad con un toque por campo (otro toque anula la opción); la
-    distancia en la línea de detalle es numérica, con incrementos rápidos."""
+    distancia en la línea de detalle es numérica, con incrementos rápidos, y se
+    muestra según el método de la estación (o siempre / nunca). Cada campo tiene
+    una ficha de consulta (botón «?»)."""
 
     SEL_BG, SEL_FG = "#cfe0f5", "#1f5fa8"
+    MODOS_DIST = [("auto", "Según la estación (solo con línea de detalle)"),
+                  ("siempre", "Siempre"), ("nunca", "Nunca")]
 
     def __init__(self, master, font, small, on_change=None):
         super().__init__(master, padding=6)
@@ -223,14 +228,18 @@ class ISRMPanel(ttk.Frame):
         self.valores, self.rug = {}, [None, None]
         self.v_dist = tk.StringVar(value="")
         self.v_mant = tk.BooleanVar(value=True)
-        self.botones = {}
+        self.modo_dist, self.metodo, self.forzar_d = "auto", "", False
+        self.visibles = [k for k, _, _ in ISRM_FIELDS]
+        self.botones, self.filas = {}, {}
         cab = ttk.Frame(self)
         cab.pack(fill="x", pady=(0, 6))
         tk.Checkbutton(cab, text="Mantener valores", variable=self.v_mant,
                        font=font).pack(side="left")
         ttk.Button(cab, text="Limpiar", style="Mid.TButton",
                    command=self.limpiar).pack(side="left", padx=8)
-        fila = self._fila("Distancia en la línea de detalle (m)")
+        ttk.Button(cab, text="Campos…", style="Mid.TButton",
+                   command=self.dialogo_campos).pack(side="left")
+        fila = self._fila("d", "Distancia en la línea de detalle (m)")
         e = ttk.Entry(fila, textvariable=self.v_dist, font=font, width=8)
         e.pack(side="left")
         self.v_dist.trace_add("write", lambda *a: self._resumen())
@@ -239,7 +248,7 @@ class ISRMPanel(ttk.Frame):
                        command=lambda v=v: self._sumar(v)).pack(side="left", padx=2)
         for k, titulo, ops in ISRM_FIELDS:
             if k == "rug":
-                fila = self._fila(titulo + " – perfil y superficie")
+                fila = self._fila(k, titulo + " – perfil y superficie")
                 for i, grupo in enumerate((RUG_PERFIL, RUG_SUPERFICIE)):
                     for c, t in grupo:
                         self._boton(fila, ("rug", i, c), t,
@@ -248,20 +257,86 @@ class ISRMPanel(ttk.Frame):
                 self.lbl_rug = tk.Label(fila, text="", font=font, fg=self.SEL_FG)
                 self.lbl_rug.pack(side="left", padx=6)
                 continue
-            fila = self._fila(titulo + (" (x: en roca · d: contra discontinuidad · "
-                                        "o: oculto)" if k == "t" else ""))
+            fila = self._fila(k, titulo + (" (x: en roca · d: contra discontinuidad · "
+                                           "o: oculto)" if k == "t" else ""))
             for c, et, d in ops:
                 self._boton(fila, (k, c), et, lambda k=k, c=c: self._tocar(k, c))
         self.lbl_res = ttk.Label(self, text="", foreground="#555", wraplength=640,
                                  font=small)
-        self.lbl_res.pack(fill="x", pady=(6, 0))
+        self._colocar()
         self._pintar()
 
-    def _fila(self, titulo):
-        ttk.Label(self, text=titulo, font=self.small).pack(anchor="w", pady=(4, 0))
-        fila = ttk.Frame(self)
+    def _fila(self, clave, titulo):
+        caja = ttk.Frame(self)
+        cab = ttk.Frame(caja)
+        cab.pack(anchor="w", pady=(4, 0))
+        ttk.Label(cab, text=titulo, font=self.small).pack(side="left")
+        tk.Button(cab, text="?", font=self.small, fg=self.SEL_FG, relief="flat",
+                  padx=4, pady=0, cursor="hand2",
+                  command=lambda: FichaISRM(self, clave)).pack(side="left", padx=4)
+        fila = ttk.Frame(caja)
         fila.pack(fill="x", anchor="w")
+        self.filas[clave] = caja
         return fila
+
+    def d_visible(self):
+        return (self.forzar_d or self.modo_dist == "siempre" or
+                (self.modo_dist == "auto" and self.metodo == "linea"))
+
+    def _colocar(self):
+        """Muestra los campos visibles en su orden (y el resumen al final)."""
+        for caja in self.filas.values():
+            caja.pack_forget()
+        self.lbl_res.pack_forget()
+        if self.d_visible():
+            self.filas["d"].pack(fill="x", anchor="w")
+        for k, _, _ in ISRM_FIELDS:
+            if k in self.visibles:
+                self.filas[k].pack(fill="x", anchor="w")
+        self.lbl_res.pack(fill="x", pady=(6, 0))
+
+    def set_metodo(self, metodo):
+        antes = self.d_visible()
+        self.metodo = metodo or ""
+        if self.d_visible() != antes:
+            if not self.d_visible():
+                self.v_dist.set("")
+            self._colocar()
+
+    def dialogo_campos(self):
+        win = tk.Toplevel(self)
+        win.title("Campos de la plantilla")
+        win.transient(self.winfo_toplevel())
+        ttk.Label(win, text="Distancia en la línea de detalle:", font=self.font).pack(
+            anchor="w", padx=10, pady=(10, 2))
+        textos = [t for _, t in self.MODOS_DIST]
+        v_modo = tk.StringVar(value=dict(self.MODOS_DIST)[self.modo_dist])
+        ttk.Combobox(win, textvariable=v_modo, values=textos, state="readonly",
+                     font=self.font, width=44).pack(anchor="w", padx=10)
+        vs = {}
+        for k, titulo, _ in ISRM_FIELDS:
+            vs[k] = tk.BooleanVar(value=k in self.visibles)
+            tk.Checkbutton(win, text=titulo, variable=vs[k], font=self.font).pack(
+                anchor="w", padx=10)
+        ttk.Label(win, text="Los campos ocultos no se borran de las medidas que ya los "
+                            "tienen.", foreground="#555").pack(anchor="w", padx=10,
+                                                               pady=4)
+
+        def ok():
+            self.modo_dist = {t: m for m, t in self.MODOS_DIST}[v_modo.get()]
+            self.visibles = [k for k, _, _ in ISRM_FIELDS if vs[k].get()]
+            if not self.d_visible():
+                self.v_dist.set("")
+            self._colocar()
+            win.destroy()
+
+        fr = ttk.Frame(win)
+        fr.pack(pady=8)
+        ttk.Button(fr, text="Aceptar", style="Mid.TButton", command=ok).pack(
+            side="left", padx=4)
+        ttk.Button(fr, text="Cancelar", style="Mid.TButton",
+                   command=win.destroy).pack(side="left", padx=4)
+        win.grab_set()
 
     def _boton(self, fila, clave, texto, cmd):
         b = tk.Button(fila, text=texto, font=self.font, relief="groove", bd=1,
@@ -313,11 +388,13 @@ class ISRMPanel(ttk.Frame):
         isrm = isrm or {}
         self.valores = {k: v for k, v in isrm.items() if k != "d"}
         self.v_dist.set(isrm.get("d", "").replace(".", ","))
+        self.forzar_d = bool(isrm.get("d"))
         rug = self.valores.get("rug")
         try:
             self.rug = list(rugosidad_partes(rug)) if rug else [None, None]
         except ValueError:
             self.rug = [None, None]
+        self._colocar()
         self._pintar()
 
     def estado(self):
@@ -325,17 +402,163 @@ class ISRMPanel(ttk.Frame):
 
     def restaurar(self, est):
         self.valores, dist, self.rug = dict(est[0]), est[1], list(est[2])
+        self.forzar_d = False
         self.v_dist.set(dist)
+        self._colocar()
         self._pintar()
 
     def limpiar(self):
         self.valores, self.rug = {}, [None, None]
         self.v_dist.set("")
+        self.forzar_d = False
+        self._colocar()
         self._pintar()
 
     def tras_guardar(self):
         if not self.v_mant.get():
             self.limpiar()
+
+
+class FichaISRM(tk.Toplevel):
+    """Ficha de consulta de un campo ISRM: texto, clases, dibujos y referencias.
+    Los perfiles de JRC son ilustrativos (familias_core.perfil_jrc, Z2 según Tse y
+    Cruden, 1979), no los perfiles tipo de Barton y Choubey (1977)."""
+
+    def __init__(self, master, clave):
+        super().__init__(master)
+        titulo, parrafos, tabla, refs = ISRM_INFO[clave]
+        self.title(titulo)
+        self.transient(master.winfo_toplevel())
+        self.clave, self.serie, self.semilla = clave, 0, 1
+        f = tkfont.Font(size=12)
+        fb = tkfont.Font(size=12, weight="bold")
+        caja = ttk.Frame(self, padding=10)
+        caja.pack(fill="both", expand=True)
+        izq = ttk.Frame(caja)
+        izq.pack(side="left", fill="both", expand=True)
+        txt = tk.Text(izq, wrap="word", font=f, width=58, height=24, relief="flat",
+                      padx=6, pady=6)
+        txt.pack(fill="both", expand=True)
+        txt.tag_configure("b", font=fb)
+        txt.tag_configure("t", font=tkfont.Font(size=15, weight="bold"))
+        txt.tag_configure("enlace", foreground="#1f5fa8", underline=True)
+        txt.insert("end", titulo + "\n\n", "t")
+        for p in parrafos:
+            txt.insert("end", p + "\n\n")
+        for a, b in tabla:
+            txt.insert("end", a, "b")
+            txt.insert("end", (" – " + b if b else "") + "\n")
+        if refs:
+            txt.insert("end", "\nReferencias\n", "b")
+            for r in refs:
+                texto, url = REFERENCIAS[r]
+                txt.insert("end", texto + " ")
+                tag = f"url_{r}"
+                txt.insert("end", url + "\n", ("enlace", tag))
+                txt.tag_bind(tag, "<Button-1>",
+                             lambda e, u=url: __import__("webbrowser").open(u))
+                txt.tag_bind(tag, "<Enter>", lambda e: txt.config(cursor="hand2"))
+                txt.tag_bind(tag, "<Leave>", lambda e: txt.config(cursor=""))
+        txt.config(state="disabled")
+        if clave in ("jrc", "rug", "t"):
+            der = ttk.Frame(caja)
+            der.pack(side="left", fill="both", padx=(10, 0))
+            self.fig = Figure(figsize=(5.2, 6.4 if clave == "jrc" else 4.2), dpi=100)
+            self.canvas = FigureCanvasTkAgg(self.fig, master=der)
+            self.canvas.get_tk_widget().pack(fill="both", expand=True)
+            if clave == "jrc":
+                ctl = ttk.Frame(der)
+                ctl.pack(fill="x", pady=4)
+                ttk.Button(ctl, text="Otros perfiles", style="Mid.TButton",
+                           command=self._otros).pack(side="left")
+                ttk.Label(ctl, text="   Generar con JRC:", font=f).pack(side="left")
+                self.v_jrc = tk.IntVar(value=10)
+                tk.Scale(ctl, from_=0, to=20, orient="horizontal", variable=self.v_jrc,
+                         length=140, command=lambda v: self._generar()).pack(side="left")
+                ttk.Button(ctl, text="Generar otro", style="Mid.TButton",
+                           command=self._generar).pack(side="left", padx=4)
+            self._dibujar()
+        ttk.Button(self, text="Cerrar", style="Mid.TButton",
+                   command=self.destroy).pack(pady=(0, 8))
+
+    def _otros(self):
+        self.serie += 1
+        self._dibujar()
+
+    def _generar(self):
+        self.semilla += 1
+        self._dibujar()
+
+    def _dibujar(self):
+        fig = self.fig
+        fig.clear()
+        if self.clave == "jrc":
+            gs = fig.add_gridspec(2, 1, height_ratios=[4, 1.2], hspace=0.35)
+            ax = fig.add_subplot(gs[0])
+            rng = np.random.default_rng(self.serie)
+            for i, a in enumerate(range(0, 20, 2)):
+                x, y = perfil_jrc(a + 1, rng)
+                ax.plot(x, y - 10 * i, color="k", lw=0.9)
+                ax.text(-3, -10 * i, f"{a}–{a + 2}", ha="right", va="center", fontsize=9)
+            ax.set_xlim(-22, 102)
+            ax.set_aspect("equal")
+            ax.set_yticks([])
+            ax.set_xlabel("mm (escala real; perfiles generados, no los de Barton y "
+                          "Choubey)", fontsize=8)
+            for sp in ("left", "right", "top"):
+                ax.spines[sp].set_visible(False)
+            ax2 = fig.add_subplot(gs[1])
+            j = int(self.v_jrc.get())
+            x, y = perfil_jrc(j, np.random.default_rng(self.semilla))
+            z2 = z2_perfil(y)
+            ax2.plot(x, y, color="#1f5fa8", lw=1.2)
+            ax2.set_aspect("equal")
+            ax2.set_xlim(-22, 102)
+            ax2.set_yticks([])
+            ax2.set_title(f"Perfil generado: JRC {j}  (Z2 = {z2:.3f} → JRC = "
+                          f"{jrc_de_z2(z2):.1f})", fontsize=9)
+            for sp in ("left", "right", "top"):
+                ax2.spines[sp].set_visible(False)
+        elif self.clave == "rug":
+            esq = esquemas_rugosidad()
+            axs = fig.subplots(3, 3)
+            for i, (_, tp) in enumerate(RUG_PERFIL):
+                for jj, (_, ts) in enumerate(RUG_SUPERFICIE):
+                    ax = axs[i][jj]
+                    c = core._RUG[3 * i + jj][0]
+                    x, y, pulida = esq[c]
+                    ax.plot(x, y, color="k", lw=1.1)
+                    if pulida:
+                        for k in range(1, 4):
+                            ax.plot(x[::8], y[::8] - 0.03 * k, color="0.6", lw=0.5)
+                    ax.set_ylim(-0.4, 0.4)
+                    ax.axis("off")
+                    ax.set_title(c, fontsize=9, color="#1f5fa8", loc="left")
+                    if i == 0:
+                        ax.set_title(ts, fontsize=9)
+                    if jj == 0:
+                        ax.text(-0.08, 0, tp, ha="right", va="center", fontsize=9,
+                                transform=ax.transData)
+            fig.subplots_adjust(left=0.2, right=0.98, top=0.9, bottom=0.05)
+        else:
+            ax = fig.add_subplot(111)
+            for i, (c, t) in enumerate((("x", "en roca intacta"),
+                                        ("d", "contra otra discontinuidad"),
+                                        ("o", "oculto"))):
+                y = -i
+                ax.plot([0, 3], [y, y], color="k", lw=2)
+                if c == "d":
+                    ax.plot([3, 3], [y - 0.3, y + 0.3], color="#8c564b", lw=2)
+                elif c == "o":
+                    ax.add_patch(matplotlib.patches.Rectangle((2.7, y - 0.3), 1.0, 0.6,
+                                                              color="0.75"))
+                ax.text(-0.3, y, c, color="#1f5fa8", fontsize=12, fontweight="bold",
+                        ha="right", va="center")
+                ax.text(4.0, y, t, fontsize=10, va="center")
+            ax.set_xlim(-1, 9)
+            ax.set_ylim(-2.6, 0.6)
+            ax.axis("off")
+        self.canvas.draw_idle()
 
 
 class FieldMode(tk.Toplevel):
@@ -741,6 +964,9 @@ class FieldMode(tk.Toplevel):
         n = len(self.records)
         est = self.v_station.get() or "sin estación"
         self.lbl_status.config(text=f"{n} medidas · estación actual: {est}")
+        # la distancia de la plantilla depende del método de la estación elegida
+        st = self.stations.get(self.v_station.get(), {})
+        self.isrm.set_metodo((st.get("geo") or {}).get("metodo", ""))
 
     def _refresh(self):
         self.cb_station["values"] = list(self.stations)
