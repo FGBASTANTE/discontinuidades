@@ -18,8 +18,13 @@ Interfaz gráfica (Tkinter + Matplotlib) para:
     puntos, polo medio y plano (arco)
   - Consulta de los comentarios (#) del fichero de entrada
   - Libreta de campo a pantalla completa para tableta: entrada con ruedas por
-    cifras, tipo de estructura, estaciones con coordenadas, guardado automático y
-    paso de la selección (estaciones, tipos) al análisis
+    cifras, tipo de estructura, estaciones con coordenadas, guardado automático,
+    edición de medidas y paso de la selección (estaciones, tipos) al análisis
+  - Descripción geotécnica ISRM (1978) de cada discontinuidad (plantilla de un
+    toque: persistencia, terminaciones, apertura, rugosidad, JRC, relleno,
+    meteorización y resistencia de las paredes, agua; distancia en la línea de
+    detalle) y de la estación; resumen por familia (espaciado real, valores más
+    frecuentes) y cierre de estación (λ, RQD, Jn, Jv) en el informe y el CSV
   - Proyectos (JSON): guardan y restauran datos, opciones, soluciones, resultados,
     familias (nombres, visibilidad, edición de polos) y vista
   - Edición de los polos medios (arrastre en el gráfico o por teclado): estadísticas
@@ -205,6 +210,134 @@ class Wheel(tk.Canvas):
         self._draw()
 
 
+class ISRMPanel(ttk.Frame):
+    """Plantilla ISRM de la libreta de campo: descripción geotécnica de la
+    discontinuidad con un toque por campo (otro toque anula la opción); la
+    distancia en la línea de detalle es numérica, con incrementos rápidos."""
+
+    SEL_BG, SEL_FG = "#cfe0f5", "#1f5fa8"
+
+    def __init__(self, master, font, small, on_change=None):
+        super().__init__(master, padding=6)
+        self.font, self.small, self.on_change = font, small, on_change
+        self.valores, self.rug = {}, [None, None]
+        self.v_dist = tk.StringVar(value="")
+        self.v_mant = tk.BooleanVar(value=True)
+        self.botones = {}
+        cab = ttk.Frame(self)
+        cab.pack(fill="x", pady=(0, 6))
+        tk.Checkbutton(cab, text="Mantener valores", variable=self.v_mant,
+                       font=font).pack(side="left")
+        ttk.Button(cab, text="Limpiar", style="Mid.TButton",
+                   command=self.limpiar).pack(side="left", padx=8)
+        fila = self._fila("Distancia en la línea de detalle (m)")
+        e = ttk.Entry(fila, textvariable=self.v_dist, font=font, width=8)
+        e.pack(side="left")
+        self.v_dist.trace_add("write", lambda *a: self._resumen())
+        for t, v in (("+0,1", 0.1), ("+0,5", 0.5), ("+1", 1.0)):
+            ttk.Button(fila, text=t, style="Mid.TButton", width=5,
+                       command=lambda v=v: self._sumar(v)).pack(side="left", padx=2)
+        for k, titulo, ops in ISRM_FIELDS:
+            if k == "rug":
+                fila = self._fila(titulo + " – perfil y superficie")
+                for i, grupo in enumerate((RUG_PERFIL, RUG_SUPERFICIE)):
+                    for c, t in grupo:
+                        self._boton(fila, ("rug", i, c), t,
+                                    lambda i=i, c=c: self._tocar_rug(i, c))
+                    ttk.Label(fila, text="  ").pack(side="left")
+                self.lbl_rug = tk.Label(fila, text="", font=font, fg=self.SEL_FG)
+                self.lbl_rug.pack(side="left", padx=6)
+                continue
+            fila = self._fila(titulo + (" (x: en roca · d: contra discontinuidad · "
+                                        "o: oculto)" if k == "t" else ""))
+            for c, et, d in ops:
+                self._boton(fila, (k, c), et, lambda k=k, c=c: self._tocar(k, c))
+        self.lbl_res = ttk.Label(self, text="", foreground="#555", wraplength=640,
+                                 font=small)
+        self.lbl_res.pack(fill="x", pady=(6, 0))
+        self._pintar()
+
+    def _fila(self, titulo):
+        ttk.Label(self, text=titulo, font=self.small).pack(anchor="w", pady=(4, 0))
+        fila = ttk.Frame(self)
+        fila.pack(fill="x", anchor="w")
+        return fila
+
+    def _boton(self, fila, clave, texto, cmd):
+        b = tk.Button(fila, text=texto, font=self.font, relief="groove", bd=1,
+                      padx=6, pady=2, command=cmd)
+        b.pack(side="left", padx=2, pady=1)
+        self.botones[clave] = b
+
+    def _pintar(self):
+        for clave, b in self.botones.items():
+            if clave[0] == "rug":
+                sel = self.rug[clave[1]] == clave[2]
+            else:
+                sel = self.valores.get(clave[0]) == clave[1]
+            b.config(bg=self.SEL_BG if sel else "#f4f4f4",
+                     fg=self.SEL_FG if sel else "#202020",
+                     relief="sunken" if sel else "groove")
+        clase = self.valores.get("rug")
+        self.lbl_rug.config(text=f"clase {clase}" if clase else "")
+        self._resumen()
+
+    def _tocar(self, k, c):
+        self.valores[k] = None if self.valores.get(k) == c else c
+        self._pintar()
+
+    def _tocar_rug(self, i, c):
+        self.rug[i] = None if self.rug[i] == c else c
+        p, q = self.rug
+        self.valores["rug"] = rugosidad(p, q) if p and q else None
+        self._pintar()
+
+    def _sumar(self, v):
+        d = core._num_or_none(self.v_dist.get()) or 0.0
+        self.v_dist.set(f"{d + v:.2f}".rstrip("0").rstrip(".").replace(".", ","))
+
+    def _resumen(self):
+        txt = isrm_text(self.obtener())
+        self.lbl_res.config(text=("Se guardará con la medida: " + txt) if txt else
+                            "Sin datos ISRM: la medida se guarda solo con su "
+                            "orientación.")
+
+    def obtener(self):
+        out = {k: v for k, v in self.valores.items() if v}
+        d = core._num_or_none(self.v_dist.get())
+        if d is not None and d >= 0:
+            out["d"] = f"{d:.2f}".rstrip("0").rstrip(".")
+        return out
+
+    def poner(self, isrm):
+        isrm = isrm or {}
+        self.valores = {k: v for k, v in isrm.items() if k != "d"}
+        self.v_dist.set(isrm.get("d", "").replace(".", ","))
+        rug = self.valores.get("rug")
+        try:
+            self.rug = list(rugosidad_partes(rug)) if rug else [None, None]
+        except ValueError:
+            self.rug = [None, None]
+        self._pintar()
+
+    def estado(self):
+        return dict(self.valores), self.v_dist.get(), list(self.rug)
+
+    def restaurar(self, est):
+        self.valores, dist, self.rug = dict(est[0]), est[1], list(est[2])
+        self.v_dist.set(dist)
+        self._pintar()
+
+    def limpiar(self):
+        self.valores, self.rug = {}, [None, None]
+        self.v_dist.set("")
+        self._pintar()
+
+    def tras_guardar(self):
+        if not self.v_mant.get():
+            self.limpiar()
+
+
 class FieldMode(tk.Toplevel):
     """Libreta de campo a pantalla completa para tableta."""
 
@@ -300,27 +433,41 @@ class FieldMode(tk.Toplevel):
             side="left", fill="x", expand=True, padx=4)
         row = ttk.Frame(left)
         row.pack(fill="x", pady=4)
-        ttk.Button(row, text="GUARDAR", style="Big.TButton", command=self.add).pack(
-            side="left", fill="x", expand=True)
+        self.b_save = ttk.Button(row, text="GUARDAR", style="Big.TButton",
+                                 command=self.add)
+        self.b_save.pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Deshacer", style="Big.TButton", command=self.undo_last).pack(
             side="left", padx=6)
+        ttk.Button(row, text="Editar", style="Big.TButton",
+                   command=self.edit_selected).pack(side="left", padx=(0, 6))
         ttk.Button(row, text="Eliminar", style="Big.TButton",
                    command=self.delete_selected).pack(side="left")
         self.lbl_status = ttk.Label(left, text="", style="Mid.TLabel", foreground="#555")
         self.lbl_status.pack(fill="x")
+        self.editing, self._prev = None, None
+        self.lbl_edit = tk.Label(left, text="", font=mid, bg="#fff1c9")
+        self.b_cancel = ttk.Button(left, text="Cancelar la edición", style="Mid.TButton",
+                                   command=self.cancel_edit)
 
-        # estereograma en directo y lista
+        # estereograma en directo o plantilla ISRM, y lista
+        self.tabs = ttk.Notebook(right)
+        self.tabs.pack(fill="both", expand=True)
+        f_st = ttk.Frame(self.tabs)
+        self.tabs.add(f_st, text="  Estereograma  ")
         self.fig = Figure(figsize=(5, 5), dpi=100)
-        self.canvas = FigureCanvasTkAgg(self.fig, master=right)
+        self.canvas = FigureCanvasTkAgg(self.fig, master=f_st)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.isrm = ISRMPanel(self.tabs, tkfont.Font(size=12), tkfont.Font(size=11))
+        self.tabs.add(self.isrm, text="  Datos ISRM  ")
         cols = [("n", "Nº", 50), ("med", "Dir./Buz.", 110), ("tipo", "Tipo", 60),
                 ("est", "Estación", 90), ("hora", "Fecha y hora", 200),
-                ("com", "Comentario", 220)]
+                ("isrm", "Datos ISRM", 260), ("com", "Comentario", 200)]
         self.tree = ttk.Treeview(right, columns=[c[0] for c in cols], show="headings",
                                  height=6, style="Field.Treeview")
         for k, t, wd in cols:
             self.tree.heading(k, text=t)
-            self.tree.column(k, width=wd, anchor="center" if k != "com" else "w")
+            self.tree.column(k, width=wd,
+                             anchor="center" if k not in ("com", "isrm") else "w")
         self.tree.pack(fill="x", pady=(6, 0))
 
         self.bind("<Escape>", lambda e: self.close())
@@ -348,13 +495,76 @@ class FieldMode(tk.Toplevel):
     # ---- medidas --------------------------------------------------------------
     def add(self):
         dd, dip = self.current()
+        if self.editing is not None:
+            i = self.editing
+            prev = dict(self.records[i])
+            self.records[i] = dict(prev, dd=float(dd), dip=float(dip),
+                                   tipo=self.w_type.get(),
+                                   comentario=self.v_comment.get(),
+                                   isrm=self.isrm.obtener())
+            self.undo.append(("mod", i, prev))
+            self._end_edit()
+            self._save()
+            self._refresh()
+            return
         rec = {"dd": float(dd), "dip": float(dip), "tipo": self.w_type.get(),
                "estacion": self.v_station.get(), "comentario": self.v_comment.get(),
-               "fecha": datetime.datetime.now().isoformat(timespec="seconds")}
+               "fecha": datetime.datetime.now().isoformat(timespec="seconds"),
+               "isrm": self.isrm.obtener()}
         self.records.append(rec)
         self.undo.append(("add", len(self.records) - 1, rec))
         self.v_comment.set("")
+        self.isrm.tras_guardar()
         self._save()
+        self._refresh()
+
+    def _set_orientation(self, dd, dip, tipo):
+        self.w_dd[1].set_enabled([True] * 10)
+        self.w_dip[1].set_enabled([True] * 10)
+        self.w_dd[0].set(dd // 100)
+        self.w_dd[1].set((dd // 10) % 10)
+        self.w_dd[2].set(dd % 10)
+        self.w_dip[0].set(dip // 10)
+        self.w_dip[1].set(dip % 10)
+        self.w_type.set(tipo)
+        self._changed()
+
+    def edit_selected(self):
+        """Carga la medida seleccionada en las ruedas y en la plantilla ISRM."""
+        sel = self.tree.selection()
+        if not sel:
+            self.lbl_status.config(text="Toca una medida de la lista para editarla.")
+            return
+        if self.editing is None:
+            self._prev = (self.isrm.estado(), self.v_comment.get(), self.current(),
+                          self.w_type.get())
+        i = self.editing = int(sel[0])
+        r = self.records[i]
+        self._set_orientation(int(round(r["dd"])) % 360, int(round(r["dip"])),
+                              r["tipo"])
+        self.v_comment.set(r.get("comentario", ""))
+        self.isrm.poner(r.get("isrm", {}))
+        self.tabs.select(self.isrm)
+        self.b_save.config(text="APLICAR")
+        self.lbl_edit.config(text=f"Editando la medida {i + 1} "
+                                  f"({r['estacion'] or 'sin estación'})")
+        self.lbl_edit.pack(fill="x", pady=(6, 0))
+        self.b_cancel.pack(pady=4)
+
+    def _end_edit(self):
+        self.editing = None
+        self.b_save.config(text="GUARDAR")
+        self.lbl_edit.pack_forget()
+        self.b_cancel.pack_forget()
+        if self._prev is not None:
+            est, com, (dd, dip), tipo = self._prev
+            self.isrm.restaurar(est)
+            self.v_comment.set(com)
+            self._set_orientation(dd, dip, tipo)
+            self._prev = None
+
+    def cancel_edit(self):
+        self._end_edit()
         self._refresh()
 
     def delete_selected(self):
@@ -362,6 +572,8 @@ class FieldMode(tk.Toplevel):
         if not sel:
             self.lbl_status.config(text="Toca una medida de la lista para eliminarla.")
             return
+        if self.editing is not None:
+            self._end_edit()
         i = int(sel[0])
         rec = self.records.pop(i)
         self.undo.append(("del", i, rec))
@@ -371,9 +583,13 @@ class FieldMode(tk.Toplevel):
     def undo_last(self):
         if not self.undo:
             return
+        if self.editing is not None:
+            self._end_edit()
         op, i, rec = self.undo.pop()
         if op == "add":
             self.records.pop(i)
+        elif op == "mod":
+            self.records[i] = rec
         else:
             self.records.insert(i, rec)
         self._save()
@@ -405,8 +621,28 @@ class FieldMode(tk.Toplevel):
             else:
                 ttk.Entry(win, textvariable=vs[k], font=mid, width=24).grid(
                     row=r, column=1, padx=8, pady=4)
-        ttk.Label(win, text="Las coordenadas son opcionales.", foreground="#555").grid(
-            row=len(rows), column=0, columnspan=2, padx=8)
+        ttk.Label(win, text="Las coordenadas y los datos geotécnicos son opcionales.",
+                  foreground="#555").grid(row=len(rows), column=0, columnspan=2, padx=8)
+        # datos geotécnicos de la estación (ISRM)
+        geo = dict(st.get("geo") or {})
+        fr = ttk.LabelFrame(win, text="Datos geotécnicos (ISRM)", padding=6)
+        fr.grid(row=0, column=2, rowspan=len(rows) + 2, sticky="n", padx=8, pady=4)
+        gv, gmap = {}, {}
+        for r, (k, t, ops) in enumerate(STATION_GEO):
+            ttk.Label(fr, text=t, font=mid).grid(row=r, column=0, sticky="w", pady=2)
+            if ops is None:
+                gv[k] = tk.StringVar(value=geo.get(k, ""))
+                ttk.Entry(fr, textvariable=gv[k], font=mid, width=22).grid(
+                    row=r, column=1, padx=6, pady=2)
+            else:
+                textos = [""] + [f"{c} – {d}" if k in ("met", "res") else d
+                                 for c, _, d in ops]
+                gmap[k] = dict(zip(textos, [""] + [c for c, _, _ in ops]))
+                actual = next((tx for tx, c in gmap[k].items()
+                               if c and c == geo.get(k)), "")
+                gv[k] = tk.StringVar(value=actual)
+                ttk.Combobox(fr, textvariable=gv[k], values=textos, state="readonly",
+                             font=mid, width=28).grid(row=r, column=1, padx=6, pady=2)
 
         def ok():
             nm = _clean(vs["nombre"].get())
@@ -423,6 +659,19 @@ class FieldMode(tk.Toplevel):
                                                parent=win)
                         return
                 vs[k].set(v)
+            nuevo_geo = {}
+            for k, t, ops in STATION_GEO:
+                v = gv[k].get().strip()
+                if ops is not None:
+                    v = gmap[k].get(v, "")
+                elif v and k in ("ucs", "ldir", "linm", "llon", "vanc", "valt"):
+                    v = v.replace(",", ".")
+                    if core._num_or_none(v) is None:
+                        messagebox.showwarning("Estación", f"«{t}» debe ser un número.",
+                                               parent=win)
+                        return
+                if v:
+                    nuevo_geo[k] = v
             if name and nm != name:  # cambio de nombre: actualiza sus medidas
                 self.stations.pop(name, None)
                 for r in self.records:
@@ -430,6 +679,8 @@ class FieldMode(tk.Toplevel):
                         r["estacion"] = nm
             self.stations[nm] = {k: v.get() for k, v in vs.items()}
             self.stations[nm]["nombre"] = nm
+            if nuevo_geo:
+                self.stations[nm]["geo"] = nuevo_geo
             self.v_station.set(nm)
             self._save()
             self._refresh()
@@ -461,6 +712,8 @@ class FieldMode(tk.Toplevel):
                                  parent=self)
 
     def new_notebook(self):
+        if self.editing is not None:
+            self._end_edit()
         self.records, self.stations, self.undo, self.path = [], {}, [], None
         self.v_station.set("")
         self._refresh()
@@ -477,6 +730,8 @@ class FieldMode(tk.Toplevel):
             messagebox.showerror("Libreta", str(e), parent=self)
             return
         self.app.open_dir = os.path.dirname(os.path.abspath(p))
+        if self.editing is not None:
+            self._end_edit()
         self.records, self.stations, self.undo, self.path = recs, sts, [], p
         self.v_station.set(recs[-1]["estacion"] if recs else "")
         self._refresh()
@@ -496,7 +751,8 @@ class FieldMode(tk.Toplevel):
             r = self.records[i]
             self.tree.insert("", "end", iid=str(i), values=(
                 i + 1, f"{r['dd']:03.0f}/{r['dip']:02.0f}", r["tipo"], r["estacion"],
-                r["fecha"].replace("T", " "), r["comentario"]))
+                r["fecha"].replace("T", " "), isrm_text(r.get("isrm") or {}),
+                r["comentario"]))
         self._update_status()
         self._plot()
 
@@ -552,14 +808,12 @@ class FieldMode(tk.Toplevel):
             data = np.array([[r["dd"], r["dip"]] for r in sel])
             ests_sel = ", ".join(e or "(sin)" for e in ests if v_e[e].get())
             tips_sel = ", ".join(t or "(sin)" for t in tips if v_t[t].get())
-            com = [f"Libreta de campo: {self.path or '(sin guardar)'}",
+            cab = [f"Libreta de campo: {self.path or '(sin guardar)'}",
                    f"Selección: estaciones {ests_sel}; tipos {tips_sel}; "
                    f"{len(sel)} de {len(self.records)} medidas"]
-            com += ["Estación " + " | ".join(_clean(st.get(k, "")) for k in
-                                             ("nombre", "sistema", "huso", "x", "y",
-                                              "comentario"))
-                    for nm, st in self.stations.items()]
-            com = list(enumerate(com, start=1))
+            # estaciones y una línea por medida, como en la libreta: el análisis
+            # recupera así los datos ISRM (resumen por familia, cierre de estación)
+            com = notebook_comments(sel, self.stations, cab)
             label = (self.path or "libreta") + " (selección)"
             win.destroy()
             self.app.set_dataset(data, com, label)
@@ -1155,7 +1409,8 @@ class App(tk.Tk):
                 fmt_f(r["cone"]), f"{r['mean_ang']:.1f}", f"{r['max_ang']:.1f}",
                 fmt_f(r["thr"])))
         self.txt.delete("1.0", "end")
-        self.txt.insert("1.0", build_report(self.path, self.data, self.result, self.info))
+        self.txt.insert("1.0", build_report(self.path, self.data, self.result, self.info,
+                                            self.comments))
 
     def redraw(self):
         self.after_idle(self._update_title)
@@ -2134,13 +2389,8 @@ class App(tk.Tk):
             return
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f, delimiter=";")
-            w.writerow(["dip_dir", "dip", "familia", "peso_terzaghi"])
-            names = [r["id"] for r in self.result["stats"]]
-            for (dd, dip), l, wt in zip(self.data, self.result["labels"], self.w):
-                w.writerow([self._num(dd), self._num(dip),
-                            names[l] if l >= 0 else ("atipico" if l == -1 else
-                                                     "excluido"),
-                            self._num(wt, 2)])
+            w.writerows(assigned_rows(self.data, self.result, self.w, self.comments,
+                                      self._num))
 
     def save_orient(self, path=None):
         """Orientaciones de las familias: 'dipdir dip' por línea, punto decimal,
@@ -2163,7 +2413,8 @@ class App(tk.Tk):
             filetypes=[("Texto", "*.txt")])
         if path:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(build_report(self.path, self.data, self.result, self.info))
+                f.write(build_report(self.path, self.data, self.result, self.info,
+                                     self.comments))
 
     def save_all(self):
         if not self._need_result():

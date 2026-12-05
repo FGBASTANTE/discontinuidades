@@ -28,6 +28,12 @@ corrección de Terzaghi, filtrado de atípicos y edición manual de las familias
   **tamaño ajustable** de cada elemento del gráfico.
 - Exportación del gráfico (PNG, PDF, SVG, JPG), estadísticas y datos clasificados
   (CSV), orientaciones de las familias (TXT) e informe (TXT).
+- **Libreta de campo** a pantalla completa (tableta): ruedas por cifras, tipo de
+  estructura, estaciones, guardado automático, edición de medidas y paso de la
+  selección al análisis.
+- **Descripción geotécnica ISRM** de cada discontinuidad con una plantilla de un
+  toque, datos geotécnicos de la estación, **resumen por familia** (espaciado real,
+  valores más frecuentes) y **cierre de estación** (λ, RQD, Jn, Jv).
 
 ## Instalación y ejecución
 
@@ -85,6 +91,41 @@ Fichero de texto con una medida por línea: **dirección de buzamiento** (0–36
   *Comentarios del fichero*.
 - Las columnas adicionales se ignoran. El programa avisa de las líneas no numéricas
   y de los valores fuera de rango.
+
+### Libreta de campo y datos ISRM
+
+La libreta es un fichero de datos válido: cada medida lleva en su comentario el tipo,
+la estación, la fecha, un comentario y, opcionalmente, los datos ISRM; cada estación,
+sus coordenadas y, opcionalmente, sus datos geotécnicos.
+
+```text
+# ESTACION | E1 | UTM | 30N | 431250 | 4478930 | talud | geo: lit=granito; met=II; metodo=linea; ldir=135; linm=10; llon=20
+45	62	# J | E1 | 2026-12-05T10:31:12 |  | isrm: d=7.35; p=1-3; t=xd; ap=0.25-0.5; rug=IV; jrc=8-10; rel=D; er=1-5; alt=II; res=R4; agua=S
+```
+
+| Campo ISRM | Opciones (un toque) |
+|---|---|
+| Distancia (`d`) | distancia en la línea de detalle (m), con incrementos rápidos |
+| Persistencia (`p`) | < 1, 1–3, 3–10, 10–20, > 20 m |
+| Terminaciones (`t`) | xx, xd, xo, dd, do, oo (x: en roca, d: contra otra discontinuidad, o: oculto) |
+| Apertura (`ap`) | < 0,1; 0,1–0,25; 0,25–0,5; 0,5–2,5; 2,5–10; > 10 mm |
+| Rugosidad (`rug`) | perfil (escalonada, ondulada, plana) y superficie (rugosa, lisa, pulida): clase I–IX |
+| JRC (`jrc`) | 0–2 … 18–20 (perfiles de Barton y Choubey) |
+| Relleno (`rel`) y espesor (`er`) | limpia, duro, duro reblandecible, blando; < 1, 1–5, 5–20, > 20 mm |
+| Meteorización (`alt`) y resistencia (`res`) de las paredes | I–VI (ISRM 1978); R0–R6 |
+| Agua (`agua`) | seca, húmeda, goteo, flujo |
+
+Con los datos ISRM, el informe y el CSV de datos con familia incluyen:
+
+- por familia: espaciado real (espaciado aparente entre medidas consecutivas de la
+  familia en la línea de detalle × |cos δ|, con δ el ángulo entre la línea y la
+  normal de la familia), valor más frecuente de cada campo e índice de terminación;
+- por estación (línea de detalle): N, L, λ = N/L y RQD de Priest y Hudson;
+- en conjunto: Jn del sistema Q (las aleatorias se cuentan si los atípicos son al
+  menos el 5 % de las medidas) y Jv = Σ 1/S de las familias con espaciado.
+
+Las versiones 1.0 leen estas libretas sin error, pero ignoran y pierden los campos
+nuevos si las vuelven a guardar.
 
 ## Uso
 

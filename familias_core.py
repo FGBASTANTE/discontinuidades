@@ -2,8 +2,9 @@
 Familias de discontinuidades – núcleo de cálculo (sin interfaz gráfica)
 =======================================================================
 Lectura de datos, geometría de orientaciones, agrupación (k-means esférico axial,
-mezcla de Fisher, k-medoids), filtrado de atípicos, estadística de Fisher, informe
-y fichero de la libreta de campo.
+mezcla de Fisher, k-medoids), filtrado de atípicos, estadística de Fisher, informe,
+fichero de la libreta de campo y descripción geotécnica ISRM de las
+discontinuidades (planilla, resumen por familia y cierre de estación).
 
 Solo depende de numpy: no usa Tkinter ni ninguna librería gráfica. Lo usan el
 programa de escritorio (familias_discontinuidades.py) y cualquier otra interfaz
@@ -38,7 +39,7 @@ PROJECT_FORMAT = "familias_discontinuidades/proyecto"
 PROJECT_VERSION = 1
 
 PROGRAM_NAME = "Familias de discontinuidades"
-VERSION = "1.0"
+VERSION = "1.1"
 COPYRIGHT = "© 2026 FGBASTANTE"
 # licencia del propio programa (texto completo en LICENSE.txt); los componentes de
 # terceros tienen las suyas (LICENCIAS_TERCEROS.txt)
@@ -706,7 +707,7 @@ def fmt_f(x, nd=1):
     return "-" if not np.isfinite(x) else f"{x:.{nd}f}"
 
 
-def build_report(path, data, result, info):
+def build_report(path, data, result, info, comments=None):
     wid = max([5] + [len(r["id"]) + 1 for r in result["stats"]])
     L = ["INFORME DE FAMILIAS DE DISCONTINUIDADES", "=" * 39,
          f"Fecha:      {datetime.datetime.now():%Y-%m-%d %H:%M}",
@@ -763,6 +764,9 @@ def build_report(path, data, result, info):
             L.append(f"{r['id']:<{wid}}{r['dd']:>7.1f}/{r['dip']:<4.1f}"
                      f"{r['dd_mean']:>9.1f}/{r['dip_mean']:<4.1f}{r['dev']:>10.1f}")
         L.append("El cono del 95 % se refiere a la media real de los datos.")
+    if comments:
+        metas, stations = isrm_from_comments(comments, len(data))
+        L += isrm_report(isrm_summary(data, result, metas, stations))
     L += ["", COPYRIGHT]
     return "\n".join(L)
 
@@ -786,19 +790,44 @@ def _clean(txt):
     return " ".join(str(txt or "").replace("|", "/").replace("#", "nº").split())
 
 
+def station_line(st):
+    """Texto de la línea de una estación en la libreta (sin el '# ' inicial)."""
+    campos = [_clean(st.get(k, "")) for k in
+              ("nombre", "sistema", "huso", "x", "y", "comentario")]
+    if st.get("geo"):
+        campos.append("geo: " + _kv_write(st["geo"]))
+    return "ESTACION | " + " | ".join(campos)
+
+
+def record_line(r):
+    """Comentario de una medida en la libreta (tipo, estación, fecha, comentario
+    e ISRM), sin el '# ' inicial."""
+    campos = [_clean(r.get(k, "")) for k in ("tipo", "estacion", "fecha", "comentario")]
+    if r.get("isrm"):
+        campos.append("isrm: " + _kv_write(r["isrm"]))
+    return " | ".join(campos)
+
+
+def notebook_comments(records, stations, cabecera=()):
+    """Comentarios equivalentes a los de una libreta con esas medidas (para pasar
+    una selección de la libreta al análisis sin perder estaciones ni datos ISRM):
+    lista de (nº, texto) como la de read_comments."""
+    txt = list(cabecera) + [station_line(st) for st in stations.values()] + \
+        [record_line(r) for r in records]
+    return list(enumerate(txt, start=1))
+
+
 def write_notebook(path, records, stations):
     """Escribe la libreta (formato de datos del programa + metadatos en '#').
     Escritura segura: fichero temporal y sustitución."""
     L = [f"# LIBRETA DE CAMPO – {PROGRAM_NAME} – {COPYRIGHT}",
          f"# guardada: {datetime.datetime.now():%Y-%m-%d %H:%M:%S}",
-         "# ESTACION | nombre | sistema | huso | x_o_lon | y_o_lat | comentario"]
-    for name, st in stations.items():
-        L.append("# ESTACION | " + " | ".join(_clean(st.get(k, "")) for k in
-                 ("nombre", "sistema", "huso", "x", "y", "comentario")))
-    L.append("# dip_dir\tdip\t# tipo | estacion | fecha | comentario")
+         "# ESTACION | nombre | sistema | huso | x_o_lon | y_o_lat | comentario | geo"]
+    for st in stations.values():
+        L.append("# " + station_line(st))
+    L.append("# dip_dir\tdip\t# tipo | estacion | fecha | comentario | isrm")
     for r in records:
-        L.append(f"{r['dd']:.0f}\t{r['dip']:.0f}\t# " + " | ".join(
-            _clean(r.get(k, "")) for k in ("tipo", "estacion", "fecha", "comentario")))
+        L.append(f"{r['dd']:.0f}\t{r['dip']:.0f}\t# " + record_line(r))
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
@@ -816,10 +845,8 @@ def read_notebook(path):
         for num, line in enumerate(f, start=1):
             s = line.strip()
             if s.startswith("# ESTACION |"):
-                parts = [p.strip() for p in s.split("|")[1:]]
-                if parts and parts[0] and parts[0] != "nombre":
-                    keys = ("nombre", "sistema", "huso", "x", "y", "comentario")
-                    st = dict(zip(keys, parts + [""] * (len(keys) - len(parts))))
+                st = _station_from(s.split("|")[1:])
+                if st:
                     stations[st["nombre"]] = st
                 continue
             body = s.split("#")[0].strip()
@@ -830,11 +857,397 @@ def read_notebook(path):
             meta = s.split("#", 1)[1] if "#" in s else ""
             metas.append([p.strip() for p in meta.split("|")] if meta else [])
     for (dd, dip), m in zip(data, metas):
-        m = m + [""] * (4 - len(m))
-        records.append({"dd": float(dd), "dip": float(dip), "tipo": m[0],
-                        "estacion": m[1], "fecha": m[2], "comentario": m[3]})
+        rec = _record_meta(m)
+        rec.update(dd=float(dd), dip=float(dip))
+        records.append(rec)
     return records, stations
 
+
+def _kv_write(d):
+    """Diccionario -> 'clave=valor; clave=valor' (sin '|', '#', ';' ni '=')."""
+    out = []
+    for k, v in d.items():
+        if v is None or v == "":
+            continue
+        if isinstance(v, float):
+            v = f"{v:.3f}".rstrip("0").rstrip(".")
+        v = _clean(v).replace(";", ",").replace("=", "-")
+        out.append(f"{k}={v}")
+    return "; ".join(out)
+
+
+def _kv_read(txt):
+    out = {}
+    for par in txt.split(";"):
+        if "=" in par:
+            k, v = par.split("=", 1)
+            if k.strip() and v.strip():
+                out[k.strip()] = v.strip()
+    return out
+
+
+def _station_from(parts):
+    """Campos de una línea '# ESTACION | ...' (sin el prefijo) -> estación o None."""
+    parts = [p.strip() for p in parts]
+    if not parts or not parts[0] or parts[0] == "nombre":
+        return None
+    keys = ("nombre", "sistema", "huso", "x", "y", "comentario")
+    st = dict(zip(keys, parts[:6] + [""] * (6 - len(parts[:6]))))
+    for extra in parts[6:]:
+        if extra.startswith("geo:"):
+            st["geo"] = _kv_read(extra[4:])
+    return st
+
+
+def _record_meta(m):
+    """Campos del comentario de una medida -> tipo, estación, fecha, comentario e
+    ISRM (diccionario, posiblemente vacío)."""
+    m = list(m) + [""] * (4 - len(m))
+    rec = {"tipo": m[0], "estacion": m[1], "fecha": m[2], "comentario": m[3],
+           "isrm": {}}
+    for extra in m[4:]:
+        if extra.startswith("isrm:"):
+            rec["isrm"] = _kv_read(extra[5:])
+    return rec
+
+
+
+
+# ----------------------------------------------------------------------------
+# Descripción geotécnica de las discontinuidades (ISRM, 1978)
+# ----------------------------------------------------------------------------
+# Cada campo: (clave, título, [(código, etiqueta corta, descripción)]). Los
+# códigos son los que se guardan en la libreta (campo «isrm:» de la medida).
+_ALT = [("I", "I", "Sana"), ("II", "II", "Ligeramente meteorizada"),
+        ("III", "III", "Moderadamente meteorizada"), ("IV", "IV", "Muy meteorizada"),
+        ("V", "V", "Completamente meteorizada"), ("VI", "VI", "Suelo residual")]
+_RES = [("R0", "R0", "Extremadamente blanda (0,25–1 MPa)"),
+        ("R1", "R1", "Muy blanda (1–5 MPa)"), ("R2", "R2", "Blanda (5–25 MPa)"),
+        ("R3", "R3", "Moderadamente dura (25–50 MPa)"), ("R4", "R4", "Dura (50–100 MPa)"),
+        ("R5", "R5", "Muy dura (100–250 MPa)"),
+        ("R6", "R6", "Extremadamente dura (> 250 MPa)")]
+_AGUA = [("S", "Seca", "Seca"), ("H", "Húmeda", "Húmeda, sin agua libre"),
+         ("G", "Goteo", "Goteo ocasional o continuo"), ("F", "Flujo", "Flujo continuo")]
+RUG_PERFIL = [("E", "Escalonada"), ("O", "Ondulada"), ("P", "Plana")]
+RUG_SUPERFICIE = [("R", "Rugosa"), ("L", "Lisa"), ("P", "Pulida")]
+_RUG = [(c, c, f"{p} {q.lower()}") for c, (p, q) in zip(
+    ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"),
+    [(p, q) for _, p in RUG_PERFIL for _, q in RUG_SUPERFICIE])]
+
+ISRM_FIELDS = [
+    ("p", "Persistencia (m)", [("<1", "<1", "Muy baja"), ("1-3", "1–3", "Baja"),
+                               ("3-10", "3–10", "Media"), ("10-20", "10–20", "Alta"),
+                               (">20", ">20", "Muy alta")]),
+    ("t", "Terminaciones", [(c, c, d) for c, d in (
+        ("xx", "ambos extremos en roca"), ("xd", "roca y discontinuidad"),
+        ("xo", "roca y oculto"), ("dd", "ambos contra discontinuidades"),
+        ("do", "discontinuidad y oculto"), ("oo", "ambos ocultos"))]),
+    ("ap", "Apertura (mm)", [("<0.1", "<0,1", "Muy cerrada"),
+                             ("0.1-0.25", "0,1–0,25", "Cerrada"),
+                             ("0.25-0.5", "0,25–0,5", "Parcialmente abierta"),
+                             ("0.5-2.5", "0,5–2,5", "Abierta"),
+                             ("2.5-10", "2,5–10", "Moderadamente ancha"),
+                             (">10", ">10", "Ancha")]),
+    ("rug", "Rugosidad (clase ISRM)", _RUG),
+    ("jrc", "JRC (perfiles de Barton)", [(f"{a}-{a + 2}", f"{a}–{a + 2}",
+                                          f"JRC {a}–{a + 2}") for a in range(0, 20, 2)]),
+    ("rel", "Relleno", [("L", "Limpia", "Sin relleno"),
+                        ("D", "Duro", "Duro no reblandecible (calcita, cuarzo, óxidos)"),
+                        ("R", "Reblandec.", "Duro reblandecible (yeso, roca alterada)"),
+                        ("B", "Blando", "Blando (arcilla, limo, panizo)")]),
+    ("er", "Espesor del relleno (mm)", [("<1", "<1", "< 1 mm"), ("1-5", "1–5", "1–5 mm"),
+                                        ("5-20", "5–20", "5–20 mm"),
+                                        (">20", ">20", "> 20 mm")]),
+    ("alt", "Meteorización de las paredes", _ALT),
+    ("res", "Resistencia de las paredes", _RES),
+    ("agua", "Agua", _AGUA),
+]
+ISRM_DIST = ("d", "Distancia en la línea de detalle (m)")
+ISRM_LABELS = {k: (t, {c: (e, d) for c, e, d in ops}) for k, t, ops in ISRM_FIELDS}
+
+STATION_GEO = [
+    ("proy", "Proyecto / obra", None), ("oper", "Operador", None),
+    ("lit", "Litología", None),
+    ("met", "Meteorización del macizo", _ALT),
+    ("res", "Resistencia de la roca", _RES), ("ucs", "UCS (MPa)", None),
+    ("hid", "Estado hidrogeológico", _AGUA),
+    ("metodo", "Método de muestreo", [
+        ("linea", "Línea de detalle", "Línea de detalle (scanline)"),
+        ("ventana", "Ventana", "Ventana de muestreo")]),
+    ("ldir", "Línea: dirección (°)", None), ("linm", "Línea: inmersión (°)", None),
+    ("llon", "Línea: longitud (m)", None),
+    ("vanc", "Ventana: ancho (m)", None), ("valt", "Ventana: alto (m)", None),
+]
+# espaciado (mm): ISRM 1978
+SPACING_CLASSES = [(20, "extremadamente junto"), (60, "muy junto"), (200, "junto"),
+                   (600, "moderado"), (2000, "separado"), (6000, "muy separado"),
+                   (np.inf, "extremadamente separado")]
+RANDOM_FRACTION = 0.05     # atípicos a partir de los que se cuentan aleatorias (Jn)
+
+
+def rugosidad(perfil, superficie):
+    """Perfil (E, O, P) y superficie (R, L, P) -> clase ISRM I–IX."""
+    i = [c for c, _ in RUG_PERFIL].index(perfil)
+    j = [c for c, _ in RUG_SUPERFICIE].index(superficie)
+    return _RUG[3 * i + j][0]
+
+
+def rugosidad_partes(clase):
+    """Clase ISRM I–IX -> (perfil, superficie)."""
+    k = [c for c, _, _ in _RUG].index(clase)
+    return RUG_PERFIL[k // 3][0], RUG_SUPERFICIE[k % 3][0]
+
+
+def isrm_valor(k, v):
+    """Texto completo de un valor ISRM (para informes y resúmenes)."""
+    et, desc = ISRM_LABELS[k][1].get(v, (v, ""))
+    if k == "p":
+        return f"{et} m ({desc.lower()})"
+    if k == "ap":
+        return f"{et} mm ({desc.lower()})"
+    if k == "er":
+        return f"{et} mm"
+    if k in ("rel", "agua"):
+        return desc
+    if k == "jrc":
+        return et
+    return f"{et} – {desc[0].lower() + desc[1:]}" if desc else et
+
+
+def isrm_text(isrm, sep=" · "):
+    """Resumen corto de los datos ISRM de una medida (para listas)."""
+    out = []
+    if isrm.get("d"):
+        out.append(f"{isrm['d'].replace('.', ',')} m")
+    for k, _, _ in ISRM_FIELDS:
+        v = isrm.get(k)
+        if v:
+            et = ISRM_LABELS[k][1].get(v, (v, ""))[0]
+            out.append({"p": f"P {et}", "ap": f"ap {et}", "jrc": f"JRC {et}",
+                        "er": f"{et} mm", "t": et}.get(k, et))
+    return sep.join(out)
+
+
+def _num_or_none(v):
+    try:
+        return float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def isrm_from_comments(comments, n):
+    """Datos ISRM a partir de los comentarios de un fichero (los de read_comments
+    o los guardados en un proyecto). Devuelve (medidas, estaciones): medidas es una
+    lista de n diccionarios {tipo, estacion, …, isrm} alineada con los datos, o None
+    si el fichero no es una libreta con un comentario por medida."""
+    stations, metas = {}, []
+    for _, txt in comments:
+        t = txt.strip()
+        if t.startswith("ESTACION |"):
+            st = _station_from(t.split("|")[1:])
+            if st:
+                stations[st["nombre"]] = st
+            continue
+        partes = [p.strip() for p in t.split("|")]
+        if len(partes) < 4 or t.startswith("dip_dir") or \
+                partes[:4] == ["tipo", "estacion", "fecha", "comentario"]:
+            continue
+        metas.append(_record_meta(partes))
+    if len(metas) != n:
+        return None, stations
+    return metas, stations
+
+
+def _line_vector(trend, plunge):
+    t, p = np.radians(trend), np.radians(plunge)
+    return np.array([np.cos(p) * np.sin(t), np.cos(p) * np.cos(t), -np.sin(p)])
+
+
+def _moda(valores, orden):
+    """Valor más frecuente (empates: el primero en el orden del catálogo)."""
+    vals = [v for v in valores if v]
+    if not vals:
+        return None, 0
+    cuenta = {v: vals.count(v) for v in set(vals)}
+    mejor = max(cuenta.values())
+    for c in orden:
+        if cuenta.get(c) == mejor:
+            return c, mejor
+    return max(cuenta, key=cuenta.get), mejor
+
+
+def spacing_class(s_mm):
+    for lim, nombre in SPACING_CLASSES:
+        if s_mm < lim:
+            return nombre
+    return SPACING_CLASSES[-1][1]
+
+
+def jn_barton(n_fam, aleatorias):
+    """Índice Jn del sistema Q a partir del número de familias."""
+    if n_fam <= 0:
+        return 1.0
+    tabla = {1: (2, 3), 2: (4, 6), 3: (9, 12)}
+    if n_fam >= 4:
+        return 15.0
+    return float(tabla[n_fam][1 if aleatorias else 0])
+
+
+def rqd_priest_hudson(lam):
+    """RQD (%) a partir de la frecuencia λ (discontinuidades/m), umbral 0,1 m."""
+    return 100.0 * np.exp(-0.1 * lam) * (0.1 * lam + 1.0)
+
+
+def isrm_summary(data, result, metas, stations):
+    """Resumen ISRM: por familia (espaciado real, persistencia, terminaciones,
+    apertura, rugosidad, JRC, relleno, alteración, resistencia, agua) y cierre por
+    estación (N, L, λ, RQD) más el conjunto (Jn, Jv). None si no hay datos ISRM."""
+    if metas is None or not any(m.get("isrm") for m in metas):
+        return None
+    data = np.asarray(data, float)
+    labels = np.asarray(result["labels"]) if result is not None else None
+    stats = result["stats"] if result is not None else []
+    polos = to_vectors(np.array([[r["dd"], r["dip"]] for r in stats])) if stats else []
+
+    # espaciados reales por familia y estación (líneas de detalle con distancias)
+    esp = {i: [] for i in range(len(stats))}
+    cierre = []
+    for nombre, st in stations.items():
+        geo = st.get("geo", {})
+        idx = [j for j, m in enumerate(metas) if m.get("estacion") == nombre]
+        if not idx:
+            continue
+        fila = {"estacion": nombre, "metodo": geo.get("metodo", ""), "N": len(idx)}
+        if geo.get("metodo") == "linea":
+            L = _num_or_none(geo.get("llon"))
+            con_d = [j for j in idx if _num_or_none(metas[j]["isrm"].get("d"))
+                     is not None]
+            n_lin = len(con_d) if con_d else len(idx)
+            fila.update(L=L, N=n_lin)
+            if L and L > 0:
+                lam = n_lin / L
+                fila.update(lam=lam, rqd=rqd_priest_hudson(lam))
+            tr, pl = _num_or_none(geo.get("ldir")), _num_or_none(geo.get("linm"))
+            if tr is not None and pl is not None and labels is not None:
+                lv = _line_vector(tr, pl)
+                for i in range(len(stats)):
+                    ds = sorted(_num_or_none(metas[j]["isrm"]["d"]) for j in con_d
+                                if labels[j] == i)
+                    if len(ds) >= 2:
+                        cosd = abs(float(polos[i] @ lv))
+                        esp[i].extend(np.diff(ds) * cosd)
+        cierre.append(fila)
+
+    familias = []
+    grupos = [("todas", list(range(len(metas))))]
+    if labels is not None:
+        grupos = [(r["id"], [j for j in range(len(metas)) if labels[j] == i])
+                  for i, r in enumerate(stats)]
+        n_out = int(np.sum(labels == -1))
+        if n_out:
+            grupos.append(("aleatorias", [j for j in range(len(metas)) if labels[j] == -1]))
+    for g, (nombre, idx) in enumerate(grupos):
+        isr = [metas[j]["isrm"] for j in idx]
+        fila = {"familia": nombre, "n": len(idx),
+                "n_isrm": sum(1 for d in isr if any(k != "d" for k in d))}
+        for k, _, ops in ISRM_FIELDS:
+            fila[k] = _moda([d.get(k) for d in isr], [c for c, _, _ in ops])
+        ter = "".join(d.get("t", "") for d in isr)
+        if ter:
+            fila["tr"] = 100.0 * ter.count("x") / len(ter)
+        if nombre not in ("todas", "aleatorias") and esp.get(g):
+            s = np.asarray(esp[g])
+            s = s[s > 0]
+            if len(s):
+                fila.update(esp_media=float(s.mean()), esp_mediana=float(np.median(s)),
+                            esp_n=len(s), esp_clase=spacing_class(1000 * s.mean()))
+        familias.append(fila)
+
+    jv = sum(1.0 / f["esp_media"] for f in familias if f.get("esp_media"))
+    n_out = int(np.sum(labels == -1)) if labels is not None else 0
+    aleat = labels is not None and n_out >= RANDOM_FRACTION * len(labels)
+    conj = {"n_fam": len(stats), "aleatorias": aleat, "n_out": n_out,
+            "jn": jn_barton(len(stats), aleat) if stats else None,
+            "jv": jv if jv > 0 else None}
+    return {"familias": familias, "estaciones": cierre, "conjunto": conj}
+
+
+def _f(x, nd=2):
+    return "–" if x is None else f"{x:.{nd}f}".replace(".", ",")
+
+
+def isrm_report(summary):
+    """Líneas de texto del resumen ISRM para el informe."""
+    if not summary:
+        return []
+    L = ["", "DESCRIPCIÓN DE LAS DISCONTINUIDADES (ISRM)", "=" * 42,
+         "Valor más frecuente de cada campo en la familia (entre paréntesis, nº de "
+         "medidas con ese valor).",
+         "Espaciado real = espaciado aparente en la línea de detalle × |cos δ| (δ: "
+         "ángulo entre la línea", "  y la normal de la familia); Tr = índice de "
+         "terminación (% de extremos en roca).", ""]
+    for f in summary["familias"]:
+        L.append(f"{f['familia']}  (n = {f['n']}; con datos ISRM: {f['n_isrm']})")
+        if f.get("esp_media"):
+            L.append(f"  Espaciado real: media {_f(f['esp_media'])} m, mediana "
+                     f"{_f(f['esp_mediana'])} m ({f['esp_n']} intervalos) – "
+                     f"{f['esp_clase']}")
+        for k, titulo, _ in ISRM_FIELDS:
+            v, c = f[k]
+            if v:
+                L.append(f"  {titulo}: {isrm_valor(k, v)} ({c})")
+        if f.get("tr") is not None:
+            L.append(f"  Índice de terminación Tr: {f['tr']:.0f} %")
+        L.append("")
+    if summary["estaciones"]:
+        L.append("CIERRE DE ESTACIÓN")
+        for e in summary["estaciones"]:
+            met = {"linea": "línea de detalle", "ventana": "ventana"}.get(
+                e["metodo"], "método sin indicar")
+            txt = f"  {e['estacion']} ({met}): N = {e['N']}"
+            if e.get("L"):
+                txt += f", L = {_f(e['L'])} m"
+            if e.get("lam") is not None:
+                txt += (f", λ = {_f(e['lam'])} disc./m, RQD (Priest y Hudson) = "
+                        f"{e['rqd']:.0f} %")
+            L.append(txt)
+        L.append("")
+    c = summary["conjunto"]
+    if c["jn"] is not None:
+        al = (f"con aleatorias ({c['n_out']} atípicos ≥ {RANDOM_FRACTION:.0%})"
+              if c["aleatorias"] else
+              f"sin aleatorias ({c['n_out']} atípicos < {RANDOM_FRACTION:.0%})")
+        L.append(f"Jn (Q de Barton): {c['jn']:g} – {c['n_fam']} familia(s), {al}")
+    if c["jv"]:
+        L.append(f"Jv (ISRM) = Σ 1/S = {_f(c['jv'], 1)} disc./m³ (familias con "
+                 f"espaciado)")
+    return L
+
+
+def assigned_rows(data, result, w, comments, num):
+    """Filas del CSV de datos asignados (planilla). Con libreta: estación, tipo,
+    fecha, comentario y campos ISRM; num(x, nd) da formato a los números."""
+    metas, _ = isrm_from_comments(comments or [], len(data))
+    names = [r["id"] for r in result["stats"]]
+    cab = ["dip_dir", "dip", "familia", "peso_terzaghi"]
+    if metas is not None:
+        cab += ["estacion", "tipo", "fecha", "comentario", "distancia_m"] + \
+               [t for _, t, _ in ISRM_FIELDS]
+    filas = [cab]
+    for j, ((dd, dip), lb, wt) in enumerate(zip(data, result["labels"], w)):
+        f = [num(dd), num(dip),
+             names[lb] if lb >= 0 else ("atipico" if lb == -1 else "excluido"),
+             num(wt, 2)]
+        if metas is not None:
+            m = metas[j]
+            d = _num_or_none(m["isrm"].get("d"))
+            f += [m["estacion"], m["tipo"], m["fecha"], m["comentario"],
+                  "" if d is None else num(d, 2)]
+            for k, _, _ in ISRM_FIELDS:
+                v = m["isrm"].get(k, "")
+                f.append(ISRM_LABELS[k][1].get(v, (v, ""))[0] if v else "")
+        filas.append(f)
+    return filas
 
 __all__ = [n for n in list(globals())
            if not n.startswith("__") and n not in ("datetime", "os", "np",
