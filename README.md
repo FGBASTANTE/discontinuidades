@@ -131,10 +131,16 @@ Con los datos ISRM, el informe y el CSV de datos con familia incluyen:
 
 - por familia: espaciado real (espaciado aparente entre medidas consecutivas de la
   familia en la línea de detalle × |cos δ|, con δ el ángulo entre la línea y la
-  normal de la familia), valor más frecuente de cada campo e índice de terminación;
+  normal de la familia; se marca como poco fiable si δ > 70° o hay menos de 3
+  intervalos, y entonces no entra en Jv), valor más frecuente de cada campo e índice
+  de terminación;
 - por estación (línea de detalle): N, L, λ = N/L y RQD de Priest y Hudson;
 - en conjunto: Jn del sistema Q (las aleatorias se cuentan si los atípicos son al
   menos el 5 % de las medidas) y Jv = Σ 1/S de las familias con espaciado.
+
+Al guardar una medida, la libreta avisa si la distancia no es un número o no es
+mayor que la última de la estación. En el análisis, «Tomar la línea de la estación»
+rellena la corrección de Terzaghi con la línea de detalle de la estación.
 
 Las versiones 1.0 leen estas libretas sin error, pero ignoran y pierden los campos
 nuevos si las vuelven a guardar.

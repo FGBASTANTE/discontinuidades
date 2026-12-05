@@ -716,8 +716,30 @@ class FieldMode(tk.Toplevel):
         return dd, dip
 
     # ---- medidas --------------------------------------------------------------
+    def _distance_ok(self):
+        """Distancia en la línea: número y, en una medida nueva, mayor que las
+        anteriores de la estación (si no, se pide confirmación)."""
+        txt = self.isrm.v_dist.get().strip()
+        if not self.isrm.d_visible() or not txt:
+            return True
+        d = core._num_or_none(txt)
+        if d is None or d < 0:
+            messagebox.showwarning("Distancia", f"Distancia no válida: «{txt}». "
+                                   "Corrígela o bórrala.", parent=self)
+            return False
+        est = (self.records[self.editing]["estacion"] if self.editing is not None
+               else self.v_station.get())
+        msg = aviso_distancia(self.records, est, d, self.editing)
+        if msg is None:
+            return True
+        return messagebox.askyesno(
+            "Distancia en la línea", msg + "\n\nSi se repite la distancia, el espaciado "
+            "de la familia sale mal. ¿Guardar igualmente?", parent=self)
+
     def add(self):
         dd, dip = self.current()
+        if not self._distance_ok():
+            return
         if self.editing is not None:
             i = self.editing
             prev = dict(self.records[i])
@@ -1293,6 +1315,10 @@ class App(tk.Tk):
                 row=r, column=1, sticky="w", pady=1)
         ttk.Label(f, text="Sondeo vertical: inmersión 90°.\nSe aplica al pulsar Calcular.",
                   foreground="#555").grid(row=4, column=0, columnspan=2, sticky="w")
+        ttk.Button(f, text="Tomar la línea de la estación",
+                   command=self.terzaghi_from_station).grid(row=5, column=0,
+                                                            columnspan=2, sticky="w",
+                                                            pady=(4, 0))
 
         ttk.Button(t1, text="Calcular", command=self.calculate).pack(fill="x", pady=(8, 2))
         ttk.Label(t1, text="Solución").pack(anchor="w")
@@ -1485,6 +1511,39 @@ class App(tk.Tk):
         self.redraw()
 
     # ---- libreta de campo ----------------------------------------------------
+    def terzaghi_from_station(self):
+        """Rumbo e inmersión de Terzaghi a partir de la línea de detalle guardada en
+        una estación de la libreta (datos geotécnicos de la estación)."""
+        lineas = lineas_detalle(self.comments)
+        if not lineas:
+            messagebox.showinfo(
+                "Terzaghi", "Los datos no traen ninguna estación con línea de detalle "
+                            "orientada (dirección e inmersión en sus datos geotécnicos).")
+            return
+
+        def aplicar(tr, pl):
+            self.v_tt.set(tr)
+            self.v_tp.set(pl)
+            self.v_terz.set(True)
+
+        if len(lineas) == 1:
+            aplicar(*lineas[0][1:])
+            return
+        win = tk.Toplevel(self)
+        win.title("Línea de detalle")
+        win.transient(self)
+        ttk.Label(win, text="Hay varias estaciones con línea de detalle. La corrección "
+                            "de Terzaghi usa\nuna sola línea: con líneas de "
+                            "orientaciones distintas es solo aproximada;\nconviene "
+                            "analizar cada estación por separado.",
+                  foreground="#555").pack(padx=10, pady=8)
+        for n, tr, pl in lineas:
+            ttk.Button(win, text=f"{n}: {tr:g}/{pl:g}",
+                       command=lambda tr=tr, pl=pl: (aplicar(tr, pl), win.destroy())
+                       ).pack(fill="x", padx=10, pady=2)
+        ttk.Button(win, text="Cancelar", command=win.destroy).pack(pady=8)
+        win.grab_set()
+
     def open_field_mode(self):
         if getattr(self, "_field", None) is not None and self._field.winfo_exists():
             self._field.lift()

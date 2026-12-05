@@ -39,7 +39,7 @@ PROJECT_FORMAT = "familias_discontinuidades/proyecto"
 PROJECT_VERSION = 1
 
 PROGRAM_NAME = "Familias de discontinuidades"
-VERSION = "1.2"
+VERSION = "1.3"
 COPYRIGHT = "© 2026 FGBASTANTE"
 # licencia del propio programa (texto completo en LICENSE.txt); los componentes de
 # terceros tienen las suyas (LICENCIAS_TERCEROS.txt)
@@ -983,6 +983,8 @@ SPACING_CLASSES = [(20, "extremadamente junto"), (60, "muy junto"), (200, "junto
                    (600, "moderado"), (2000, "separado"), (6000, "muy separado"),
                    (np.inf, "extremadamente separado")]
 RANDOM_FRACTION = 0.05     # atípicos a partir de los que se cuentan aleatorias (Jn)
+DELTA_MAX = 70.0           # ° entre la línea y la normal: por encima, espaciado poco fiable
+MIN_INTERVALOS = 3         # intervalos mínimos para dar un espaciado fiable
 
 
 def rugosidad(perfil, superficie):
@@ -1109,8 +1111,10 @@ def isrm_summary(data, result, metas, stations):
     stats = result["stats"] if result is not None else []
     polos = to_vectors(np.array([[r["dd"], r["dip"]] for r in stats])) if stats else []
 
-    # espaciados reales por familia y estación (líneas de detalle con distancias)
+    # espaciados reales por familia y estación (líneas de detalle con distancias);
+    # tramos[i]: (estación, δ en grados, nº de intervalos) de cada línea usada
     esp = {i: [] for i in range(len(stats))}
+    tramos = {i: [] for i in range(len(stats))}
     cierre = []
     for nombre, st in stations.items():
         geo = st.get("geo", {})
@@ -1136,6 +1140,8 @@ def isrm_summary(data, result, metas, stations):
                     if len(ds) >= 2:
                         cosd = abs(float(polos[i] @ lv))
                         esp[i].extend(np.diff(ds) * cosd)
+                        tramos[i].append((nombre, float(np.degrees(np.arccos(
+                            min(cosd, 1.0)))), len(ds) - 1))
         cierre.append(fila)
 
     familias = []
@@ -1159,17 +1165,62 @@ def isrm_summary(data, result, metas, stations):
             s = np.asarray(esp[g])
             s = s[s > 0]
             if len(s):
+                tr_ = tramos[g]
+                dmax = max(t[1] for t in tr_)
+                motivos = []
+                if dmax > DELTA_MAX:
+                    motivos.append(f"δ = {dmax:.0f}° > {DELTA_MAX:.0f}°: la línea es casi "
+                                   f"paralela a la familia")
+                if len(s) < MIN_INTERVALOS:
+                    motivos.append(f"solo {len(s)} intervalo(s)")
                 fila.update(esp_media=float(s.mean()), esp_mediana=float(np.median(s)),
-                            esp_n=len(s), esp_clase=spacing_class(1000 * s.mean()))
+                            esp_n=len(s), esp_clase=spacing_class(1000 * s.mean()),
+                            esp_lineas=tr_, esp_fiable=not motivos,
+                            esp_motivo="; ".join(motivos))
         familias.append(fila)
 
-    jv = sum(1.0 / f["esp_media"] for f in familias if f.get("esp_media"))
+    jv = sum(1.0 / f["esp_media"] for f in familias
+             if f.get("esp_media") and f.get("esp_fiable"))
     n_out = int(np.sum(labels == -1)) if labels is not None else 0
     aleat = labels is not None and n_out >= RANDOM_FRACTION * len(labels)
     conj = {"n_fam": len(stats), "aleatorias": aleat, "n_out": n_out,
             "jn": jn_barton(len(stats), aleat) if stats else None,
             "jv": jv if jv > 0 else None}
     return {"familias": familias, "estaciones": cierre, "conjunto": conj}
+
+
+def aviso_distancia(records, estacion, d, editando=None):
+    """Comprobación de la distancia en la línea de detalle antes de guardar una
+    medida: texto del aviso o None. Una medida nueva debe estar más allá que las
+    anteriores de su estación; una editada, no coincidir con otra."""
+    otras = [_num_or_none((r.get("isrm") or {}).get("d"))
+             for j, r in enumerate(records)
+             if r.get("estacion") == estacion and j != editando]
+    otras = [x for x in otras if x is not None]
+    if not otras:
+        return None
+    if editando is None:
+        ult = max(otras)
+        if d <= ult:
+            return (f"La distancia {_f(d)} m no es mayor que la más lejana ya anotada "
+                    f"en la estación {estacion or '(sin estación)'} ({_f(ult)} m).")
+    elif any(abs(d - x) < 1e-9 for x in otras):
+        return (f"Ya hay otra medida a {_f(d)} m en la estación "
+                f"{estacion or '(sin estación)'}.")
+    return None
+
+
+def lineas_detalle(comments):
+    """Líneas de detalle de las estaciones de unos comentarios (libreta o selección
+    de la libreta): lista de (estación, dirección, inmersión) con orientación."""
+    _, stations = isrm_from_comments(comments or [], -1)
+    out = []
+    for nombre, st in stations.items():
+        g = st.get("geo") or {}
+        tr, pl = _num_or_none(g.get("ldir")), _num_or_none(g.get("linm"))
+        if g.get("metodo") == "linea" and tr is not None and pl is not None:
+            out.append((nombre, tr % 360.0, pl))
+    return out
 
 
 def _f(x, nd=2):
@@ -1184,14 +1235,19 @@ def isrm_report(summary):
          "Valor más frecuente de cada campo en la familia (entre paréntesis, nº de "
          "medidas con ese valor).",
          "Espaciado real = espaciado aparente en la línea de detalle × |cos δ| (δ: "
-         "ángulo entre la línea", "  y la normal de la familia); Tr = índice de "
-         "terminación (% de extremos en roca).", ""]
+         "ángulo entre la línea", "  y la normal de la familia); poco fiable si "
+         f"δ > {DELTA_MAX:.0f}° o con menos de {MIN_INTERVALOS} intervalos. Tr = índice "
+         "de terminación (% de extremos en roca).", ""]
     for f in summary["familias"]:
         L.append(f"{f['familia']}  (n = {f['n']}; con datos ISRM: {f['n_isrm']})")
         if f.get("esp_media"):
+            lin = ", ".join(f"{e} δ = {d:.0f}°" for e, d, _ in f["esp_lineas"])
             L.append(f"  Espaciado real: media {_f(f['esp_media'])} m, mediana "
-                     f"{_f(f['esp_mediana'])} m ({f['esp_n']} intervalos) – "
+                     f"{_f(f['esp_mediana'])} m ({f['esp_n']} intervalos; {lin}) – "
                      f"{f['esp_clase']}")
+            if not f["esp_fiable"]:
+                L.append(f"  AVISO: espaciado poco fiable ({f['esp_motivo']}); no se "
+                         f"usa en Jv")
         for k, titulo, _ in ISRM_FIELDS:
             v, c = f[k]
             if v:
@@ -1220,7 +1276,7 @@ def isrm_report(summary):
         L.append(f"Jn (Q de Barton): {c['jn']:g} – {c['n_fam']} familia(s), {al}")
     if c["jv"]:
         L.append(f"Jv (ISRM) = Σ 1/S = {_f(c['jv'], 1)} disc./m³ (familias con "
-                 f"espaciado)")
+                 f"espaciado fiable)")
     return L
 
 
