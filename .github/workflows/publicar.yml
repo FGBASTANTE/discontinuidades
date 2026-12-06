@@ -1,0 +1,86 @@
+name: Publicar release del escritorio
+
+# Familias de discontinuidades - Copyright (c) 2026 FGBASTANTE
+# Licencia: PolyForm Noncommercial License 1.0.0 (LICENSE.txt)
+#
+# Publica como release los ejecutables de una compilación ya hecha con
+# «Compilar escritorio (Nuitka, Linux y Windows)», sin volver a compilar.
+# Se lanza a mano: Actions → «Publicar release del escritorio» → Run workflow,
+# indicando el número del run de compilación (en su URL: .../actions/runs/<número>),
+# la versión (p. ej. 1.3.1; la etiqueta será v1.3.1) y, si se quiere, las novedades.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Número del run de compilación"
+        required: true
+      version:
+        description: "Versión (sin la v), p. ej. 1.3.1"
+        required: true
+      novedades:
+        description: "Novedades (una línea; opcional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar los ejecutables del run indicado
+        uses: actions/download-artifact@v5
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: artefactos
+
+      - name: Preparar ficheros
+        run: |
+          set -e
+          mkdir publicar
+          cp artefactos/FamiliasDiscontinuidades-windows/FamiliasDiscontinuidades.exe publicar/
+          cp artefactos/FamiliasDiscontinuidades-linux/FamiliasDiscontinuidades.bin publicar/
+          cp artefactos/FamiliasDiscontinuidades-windows/LICENSE.txt publicar/
+          cp artefactos/FamiliasDiscontinuidades-windows/LICENCIAS_TERCEROS.txt publicar/LICENCIAS_TERCEROS_windows.txt
+          cp artefactos/FamiliasDiscontinuidades-linux/LICENCIAS_TERCEROS.txt publicar/LICENCIAS_TERCEROS_linux.txt
+          ls -l publicar
+
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+          NOVEDADES: ${{ inputs.novedades }}
+        run: |
+          set -e
+          SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)
+          {
+            echo "Programa para ayudar a identificar familias de discontinuidades a partir de orientaciones medidas en campo (dirección de buzamiento / buzamiento). Proyecta los polos en red de Schmidt o Wulff, agrupa las familias, calcula su orientación media y su dispersión, y exporta los resultados."
+            echo
+            if [ -n "$NOVEDADES" ]; then
+              echo "### Novedades"
+              echo
+              echo "$NOVEDADES"
+              echo
+            fi
+            echo "### Descargas"
+            echo
+            echo "| Fichero | Sistema |"
+            echo "|---|---|"
+            echo "| \`FamiliasDiscontinuidades.exe\` | Windows. No requiere instalación. |"
+            echo "| \`FamiliasDiscontinuidades.bin\` | Linux. Dar permiso de ejecución: \`chmod +x FamiliasDiscontinuidades.bin\` |"
+            echo "| \`LICENSE.txt\` | Licencia PolyForm Noncommercial 1.0.0 (uso no comercial). |"
+            echo "| \`LICENCIAS_TERCEROS_windows.txt\`, \`LICENCIAS_TERCEROS_linux.txt\` | Licencias de las bibliotecas incluidas en cada ejecutable. |"
+            echo
+            echo "© 2026 FGBASTANTE"
+          } > notas.md
+          gh release create "v$VERSION" publicar/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "Familias de discontinuidades $VERSION Versión Escritorio" \
+            --notes-file notas.md \
+            --latest
