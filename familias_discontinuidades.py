@@ -271,8 +271,8 @@ class ISRMPanel(ttk.Frame):
         cab = ttk.Frame(caja)
         cab.pack(anchor="w", pady=(4, 0))
         ttk.Label(cab, text=titulo, font=self.small).pack(side="left")
-        tk.Button(cab, text="?", font=self.small, fg=self.SEL_FG, relief="flat",
-                  padx=4, pady=0, cursor="hand2",
+        tk.Button(cab, text=" ? ", font=self.font, fg=self.SEL_FG, relief="groove",
+                  bd=1, padx=6, pady=1, cursor="hand2",
                   command=lambda: FichaISRM(self, clave)).pack(side="left", padx=4)
         fila = ttk.Frame(caja)
         fila.pack(fill="x", anchor="w")
@@ -339,9 +339,10 @@ class ISRMPanel(ttk.Frame):
         win.grab_set()
 
     def _boton(self, fila, clave, texto, cmd):
+        # objetivo táctil amplio (tableta en campo)
         b = tk.Button(fila, text=texto, font=self.font, relief="groove", bd=1,
-                      padx=6, pady=2, command=cmd)
-        b.pack(side="left", padx=2, pady=1)
+                      padx=10, pady=7, command=cmd)
+        b.pack(side="left", padx=3, pady=2)
         self.botones[clave] = b
 
     def _pintar(self):
@@ -680,8 +681,26 @@ class FieldMode(tk.Toplevel):
         self.fig = Figure(figsize=(5, 5), dpi=100)
         self.canvas = FigureCanvasTkAgg(self.fig, master=f_st)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
-        self.isrm = ISRMPanel(self.tabs, tkfont.Font(size=12), tkfont.Font(size=11))
-        self.tabs.add(self.isrm, text="  Datos ISRM  ")
+        # plantilla ISRM con desplazamiento vertical (pantallas bajas)
+        f_is = ttk.Frame(self.tabs)
+        cv_is = tk.Canvas(f_is, highlightthickness=0)
+        sb_is = ttk.Scrollbar(f_is, orient="vertical", command=cv_is.yview)
+        cv_is.configure(yscrollcommand=sb_is.set)
+        sb_is.pack(side="right", fill="y")
+        cv_is.pack(side="left", fill="both", expand=True)
+        self.isrm = ISRMPanel(cv_is, tkfont.Font(size=13), tkfont.Font(size=11))
+        win_is = cv_is.create_window((0, 0), window=self.isrm, anchor="nw")
+        self.isrm.bind("<Configure>", lambda e: cv_is.configure(
+            scrollregion=cv_is.bbox("all")))
+        cv_is.bind("<Configure>", lambda e: cv_is.itemconfigure(win_is, width=e.width))
+
+        def _rueda(e):
+            if self.tabs.select() == str(f_is):
+                cv_is.yview_scroll(-1 if (e.num == 4 or e.delta > 0) else 1, "units")
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(ev, _rueda, add="+")
+        self.f_isrm = f_is
+        self.tabs.add(f_is, text="  Datos ISRM  ")
         cols = [("n", "Nº", 50), ("med", "Dir./Buz.", 110), ("tipo", "Tipo", 60),
                 ("est", "Estación", 90), ("hora", "Fecha y hora", 200),
                 ("isrm", "Datos ISRM", 260), ("com", "Comentario", 200)]
@@ -727,8 +746,7 @@ class FieldMode(tk.Toplevel):
             messagebox.showwarning("Distancia", f"Distancia no válida: «{txt}». "
                                    "Corrígela o bórrala.", parent=self)
             return False
-        est = (self.records[self.editing]["estacion"] if self.editing is not None
-               else self.v_station.get())
+        est = self.v_station.get()
         msg = aviso_distancia(self.records, est, d, self.editing)
         if msg is None:
             return True
@@ -745,6 +763,7 @@ class FieldMode(tk.Toplevel):
             prev = dict(self.records[i])
             self.records[i] = dict(prev, dd=float(dd), dip=float(dip),
                                    tipo=self.w_type.get(),
+                                   estacion=self.v_station.get(),
                                    comentario=self.v_comment.get(),
                                    isrm=self.isrm.obtener())
             self.undo.append(("mod", i, prev))
@@ -782,17 +801,20 @@ class FieldMode(tk.Toplevel):
             return
         if self.editing is None:
             self._prev = (self.isrm.estado(), self.v_comment.get(), self.current(),
-                          self.w_type.get())
+                          self.w_type.get(), self.v_station.get())
         i = self.editing = int(sel[0])
         r = self.records[i]
         self._set_orientation(int(round(r["dd"])) % 360, int(round(r["dip"])),
                               r["tipo"])
         self.v_comment.set(r.get("comentario", ""))
+        # la estación también se puede corregir: el desplegable toma la de la medida
+        self.v_station.set(r["estacion"] if r["estacion"] in self.stations else "")
+        self._update_status()
         self.isrm.poner(r.get("isrm", {}))
-        self.tabs.select(self.isrm)
+        self.tabs.select(self.f_isrm)
         self.b_save.config(text="APLICAR")
-        self.lbl_edit.config(text=f"Editando la medida {i + 1} "
-                                  f"({r['estacion'] or 'sin estación'})")
+        self.lbl_edit.config(text=f"Editando la medida {i + 1}: estación, orientación, "
+                                  "tipo, comentario y datos ISRM")
         self.lbl_edit.pack(fill="x", pady=(6, 0))
         self.b_cancel.pack(pady=4)
 
@@ -802,7 +824,9 @@ class FieldMode(tk.Toplevel):
         self.lbl_edit.pack_forget()
         self.b_cancel.pack_forget()
         if self._prev is not None:
-            est, com, (dd, dip), tipo = self._prev
+            est, com, (dd, dip), tipo, estacion = self._prev
+            self.v_station.set(estacion)
+            self._update_status()
             self.isrm.restaurar(est)
             self.v_comment.set(com)
             self._set_orientation(dd, dip, tipo)

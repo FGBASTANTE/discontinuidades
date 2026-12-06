@@ -39,7 +39,7 @@ PROJECT_FORMAT = "familias_discontinuidades/proyecto"
 PROJECT_VERSION = 1
 
 PROGRAM_NAME = "Familias de discontinuidades"
-VERSION = "1.3"
+VERSION = "1.3.1"
 COPYRIGHT = "© 2026 FGBASTANTE"
 # licencia del propio programa (texto completo en LICENSE.txt); los componentes de
 # terceros tienen las suyas (LICENCIAS_TERCEROS.txt)
