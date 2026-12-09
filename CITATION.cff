@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "Si utiliza este software, cítelo con los metadatos de este fichero."
+type: software
+title: "Familias de discontinuidades: herramienta docente y de investigación para la identificación de familias de discontinuidades en proyección estereográfica"
+abstract: >-
+  Programa de escritorio en Python, para la docencia y la investigación, que
+  identifica familias de discontinuidades a partir de medidas de campo
+  (dirección de buzamiento / buzamiento) y las analiza en proyección
+  estereográfica (Schmidt o Wulff): agrupación de datos axiales por k-means
+  esférico, mezcla de distribuciones de Fisher con componente de ruido (EM) o
+  k-medoids; ayuda para elegir el número de familias (silueta y BIC);
+  estadística de Fisher; corrección de Terzaghi; filtrado de atípicos; edición
+  manual de las familias; libreta de campo con descripción geotécnica ISRM
+  (espaciado real, RQD, Jn, Jv). Incluye un banco de pruebas con 100 casos
+  sintéticos.
+authors:
+  - given-names: Fernando
+    family-names: García Bastante
+    orcid: "https://orcid.org/0000-0003-1974-1549"
+    affiliation: "CINTECX, Universidade de Vigo, GESSMin, Escola de Enxeñaría de Minas e Enerxía, 36310 Vigo, Spain"
+repository-code: "https://github.com/FGBASTANTE/discontinuidades"
+license: PolyForm-Noncommercial-1.0.0
+version: 1.3.1
+date-released: "2026-12-06"
+keywords:
+  - familias de discontinuidades
+  - proyección estereográfica
+  - mecánica de rocas
+  - distribución de Fisher
+  - k-means esférico
+  - mezcla de Fisher
+  - corrección de Terzaghi
+  - ISRM
+  - docencia
+  - rock joint sets

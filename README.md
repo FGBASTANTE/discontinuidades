@@ -1,11 +1,84 @@
-# Familias de discontinuidades
+<p align="center">
+  <img src="icono.png" width="112" alt="Icono del programa">
+</p>
 
-Programa de escritorio para identificar **familias de discontinuidades** a partir de
-medidas de campo (dirección de buzamiento / buzamiento) y analizarlas en
-**proyección estereográfica**: agrupación automática, estadística de Fisher,
-corrección de Terzaghi, filtrado de atípicos y edición manual de las familias.
+<h1 align="center">Familias de discontinuidades</h1>
 
-![Ventana principal](docs/img/principal.png)
+<p align="center"><b>Herramienta docente y de investigación</b> · proyección estereográfica · k-means esférico · mezcla de Fisher · Terzaghi · ISRM</p>
+
+<p align="center">Fernando García Bastante · <a href="https://orcid.org/0000-0003-1974-1549">ORCID 0000-0003-1974-1549</a><br>
+CINTECX, Universidade de Vigo · GESSMin · Escola de Enxeñaría de Minas e Enerxía</p>
+
+Programa de escritorio para la **docencia** y la **investigación** en la
+identificación de **familias de discontinuidades** a partir de medidas de campo
+(dirección de buzamiento / buzamiento) y su análisis en **proyección
+estereográfica**: agrupación automática, estadística de Fisher, corrección de
+Terzaghi, filtrado de atípicos, edición manual de las familias, libreta de campo y
+descripción geotécnica ISRM.
+
+<p align="center">
+  <img src="docs/img/principal.png" width="900" alt="Ventana principal del programa"><br>
+  <sub>Ventana principal: estereograma con tres familias, sus planos medios, conos de confianza y atípicos.</sub>
+</p>
+
+**Uso:** descargar el ejecutable para Windows (`.exe`) o Linux (`.bin`) de la página
+[Releases](https://github.com/FGBASTANTE/discontinuidades/releases) y ejecutarlo; no
+requiere instalar Python. También puede ejecutarse desde el código fuente (véase
+«Instalación y ejecución»).
+
+**Contenido del repositorio:**
+
+| Fichero | Descripción |
+|---|---|
+| `familias_discontinuidades.py` | Programa (interfaz de escritorio, Tkinter). |
+| `familias_core.py` | Núcleo de cálculo sin interfaz (solo numpy). |
+| `familias_geometria.py` | Geometría de la proyección estereográfica (solo numpy). |
+| `familias_mpl.py` | Dibujo del estereograma con matplotlib. |
+| `ejemplo_core.py` | Ejemplo de uso del núcleo sin interfaz. |
+| `test_familias_discontinuidades.py` | Banco de pruebas con 100 casos sintéticos. |
+| `generar_licencias.py` | Genera `LICENCIAS_TERCEROS.txt` para los ejecutables. |
+| `icono.ico`, `icono.png` | Icono del programa. |
+| `docs/img/` | Capturas de este documento. |
+| `.github/workflows/` | Compilación con Nuitka (`build.yml`) y publicación de versiones (`publicar.yml`). |
+| `README.md` | Este documento. |
+| `CITATION.cff` | Datos para citar el repositorio (GitHub los muestra en «Cite this repository»). |
+| `LICENSE.txt` | Licencia PolyForm Noncommercial 1.0.0. |
+
+## Carácter docente e investigador
+
+**Docencia.** El programa es material de apoyo en asignaturas de mecánica de rocas,
+geología estructural e ingeniería geológica. Permite ver cómo influye cada decisión
+de cálculo (método de agrupación, número de familias, criterio de atípicos,
+corrección de Terzaghi, proyección) en las familias obtenidas y en su estadística, y
+practicar la toma de datos de campo con la libreta y la descripción ISRM.
+
+**Investigación.** El programa permite:
+
+- comparar sobre un mismo conjunto de datos tres métodos de agrupación de datos
+  axiales (k-means esférico, mezcla de Fisher con componente de ruido y k-medoids) y
+  analizar por qué difieren;
+- estudiar la sensibilidad de las familias y de su estadística (K de Fisher, cono
+  del 95 %, dispersión) al número de familias, al criterio de atípicos y a la
+  corrección de Terzaghi;
+- valorar la estabilidad de cada solución (nº de ejecuciones que la alcanzan) y
+  reproducir los cálculos con semilla fija;
+- guardar el análisis completo en un proyecto (JSON) y documentar los parámetros y
+  resultados en el informe;
+- obtener por familia el espaciado real y, por estación, λ, RQD, Jn y Jv a partir de
+  los datos ISRM de la libreta;
+- evaluar los métodos frente a una solución conocida con el banco de pruebas de 100
+  casos sintéticos;
+- citar la versión exacta empleada (véase «Cómo citar»).
+
+**En ambos usos:**
+
+- Los resultados **no sustituyen** el criterio geológico y geotécnico de un técnico
+  competente: las familias deben tener sentido estructural.
+- Las clases ISRM y las correlaciones (JRC, RQD, Jn, Jv) se incluyen como
+  **referencia**; conviene contrastarlas con las publicaciones originales citadas en
+  las fichas de consulta del programa.
+- Los datos simulados del banco de pruebas son sintéticos y no representan ningún
+  afloramiento real.
 
 ## Características principales
 
@@ -49,7 +122,11 @@ python familias_discontinuidades.py
 
 ### Ejecutables para Windows y Linux
 
-El flujo de GitHub Actions `.github/workflows/build.yml` compila el programa con
+Las versiones publicadas, con el ejecutable para Windows y para Linux, `LICENSE.txt`
+y las licencias de terceros, están en
+[Releases](https://github.com/FGBASTANTE/discontinuidades/releases).
+
+Para compilarlos, el flujo de GitHub Actions `.github/workflows/build.yml` compila el programa con
 [Nuitka](https://nuitka.net) en un único ejecutable para Windows (`.exe`) y Linux
 (`.bin`):
 
@@ -228,21 +305,22 @@ python test_familias_discontinuidades.py --solo-datos # solo los ficheros de dat
 pytest test_familias_discontinuidades.py              # comprobaciones mínimas
 ```
 
-## Estructura del repositorio
+## Cómo citar
 
-```text
-familias_discontinuidades.py        programa (interfaz de escritorio)
-familias_core.py                    núcleo de cálculo, sin interfaz (solo numpy)
-familias_geometria.py               geometría de la proyección estereográfica (solo numpy)
-familias_mpl.py                     dibujo del estereograma con matplotlib
-ejemplo_core.py                     ejemplo de uso del núcleo sin interfaz
-test_familias_discontinuidades.py   banco de pruebas
-generar_licencias.py                genera LICENCIAS_TERCEROS.txt
-licencias_extra/                    (opcional) licencias que no incluyen los paquetes instalados
-LICENSE.txt                         licencia del programa
-icono.ico, icono.png                icono
-.github/workflows/build.yml         compilación con Nuitka (Windows y Linux)
-docs/img/                           capturas de este README
+Si utiliza este software en un trabajo docente o de investigación, cítelo con los
+datos de [`CITATION.cff`](CITATION.cff). GitHub los ofrece en formato APA y BibTeX
+con el botón «Cite this repository» de la columna derecha.
+
+> García Bastante, F. (2026). *Familias de discontinuidades: herramienta docente y de investigación para la identificación de familias de discontinuidades en proyección estereográfica* (versión 1.3.1) [Software]. https://github.com/FGBASTANTE/discontinuidades
+
+```bibtex
+@software{garcia_bastante_2026_familias,
+  author  = {García Bastante, Fernando},
+  title   = {Familias de discontinuidades: herramienta docente y de investigación para la identificación de familias de discontinuidades en proyección estereográfica},
+  version = {1.3.1},
+  year    = {2026},
+  url     = {https://github.com/FGBASTANTE/discontinuidades}
+}
 ```
 
 ## Licencia
