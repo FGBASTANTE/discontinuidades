@@ -57,7 +57,7 @@ Herramienta docente y de investigación. Autor: Fernando García Bastante
 
 ## Pruebas
 
-Requieren Python 3.11 o 3.12 con Tkinter, numpy y matplotlib (`pip install numpy
+Requieren Python 3.11 o 3.12 con numpy y matplotlib (Tkinter es opcional) (`pip install numpy
 matplotlib pytest`).
 
 ```bash
@@ -76,11 +76,13 @@ python test_familias_discontinuidades.py --solo-datos # solo los datos simulados
   fallo) ni la generación de casos para que una prueba pase.
 - Los ficheros que genera el banco (`informe_test.md`, `resultados_test.csv`,
   `casos_simulados.csv`, `datos_simulados/`) no se suben al repositorio.
-- No hay todavía CI de pruebas (`.github/workflows/pruebas.yml`).
+- CI: `.github/workflows/pruebas.yml` lo repite en cada PR, en cada push a `main` y a
+  mano, con Python 3.11 y 3.12. Comprueba también que `familias_core.py` y
+  `familias_geometria.py` se importan sin cargar Tkinter ni matplotlib.
 - Notas para sesiones en la nube:
-  - El banco intenta funcionar sin Tkinter con sustitutos mínimos, pero hoy falla al
-    importar (`ttk.Frame` no existe en el sustituto). Usa un Python con Tk, p. ej.
-    `apt-get install python3.12-tk` y un entorno virtual con `/usr/bin/python3.12`.
+  - Sin Tkinter, el banco sustituye `tkinter` por módulos vacíos (cualquier nombre que
+    se pida es `object`) y funciona igual. Si una clase nueva de la interfaz necesita
+    algo más al importarse, amplía el sustituto en lugar de saltarte la prueba.
   - Sin pantalla, no abras la interfaz; prueba el núcleo con `ejemplo_core.py`.
 
 ## Compilación y publicación
@@ -96,7 +98,8 @@ python test_familias_discontinuidades.py --solo-datos # solo los datos simulados
   dependencia, comprueba que sus licencias entran en ese fichero.
 - **Al cambiar de versión**, actualiza a la vez `VERSION` en `familias_core.py`,
   `version` y `date-released` en `CITATION.cff` y la versión de la cita y del BibTeX en
-  el `README.md`. (`--file-version=1.0` de `build.yml` está desfasado.)
+  el `README.md`. `build.yml` toma la versión del ejecutable de Windows
+  (`--file-version`) de `VERSION`, así que no hay que tocarlo.
 - No lances compilaciones ni publiques releases: lo hace el autor.
 
 ## Licencia y créditos
