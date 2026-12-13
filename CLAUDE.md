@@ -92,7 +92,8 @@ python test_familias_discontinuidades.py --solo-datos # solo los datos simulados
   `LICENCIAS_TERCEROS.txt` e `icono.png` dentro. Usa Python 3.11.
 - `.github/workflows/publicar.yml` («Publicar release del escritorio»), a mano: toma los
   artefactos de un run de compilación (`run_id`) y crea la release `v<versión>` sin
-  recompilar.
+  recompilar. Con `reemplazar` marcado, sustituye los ficheros de esa release, que
+  ya debe existir, sin cambiar su etiqueta, título, notas ni fecha.
 - `generar_licencias.py` crea `LICENCIAS_TERCEROS.txt`; en Linux se ejecuta otra vez con
   `--sistema dist/familias_discontinuidades.dist` tras compilar. Si añades una
   dependencia, comprueba que sus licencias entran en ese fichero.
