@@ -1,0 +1,50 @@
+name: Pruebas
+
+# Familias de discontinuidades - Copyright (c) 2026 FGBASTANTE
+# Licencia: PolyForm Noncommercial License 1.0.0 (LICENSE.txt)
+#
+# Ejecuta el banco de pruebas (pytest test_familias_discontinuidades.py: niveles
+# 1 y 2, 40 casos sintéticos) en cada pull request, en cada push a main y a mano
+# (Actions → «Pruebas» → Run workflow). Comprueba también que el núcleo de cálculo
+# se importa sin Tkinter ni matplotlib.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configurar Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Instalar librerías de Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy matplotlib pytest
+
+      - name: El núcleo no depende de Tkinter ni de matplotlib
+        run: |
+          python - <<'PY'
+          import sys
+          import familias_core, familias_geometria  # noqa: F401
+          malos = sorted(m for m in sys.modules
+                         if m.split(".")[0] in ("tkinter", "matplotlib"))
+          if malos:
+              sys.exit("El núcleo importa: " + ", ".join(malos))
+          print("Núcleo sin Tkinter ni matplotlib: correcto")
+          PY
+
+      - name: Banco de pruebas (niveles 1 y 2)
+        run: pytest -v test_familias_discontinuidades.py

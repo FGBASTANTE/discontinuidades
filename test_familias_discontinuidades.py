@@ -50,11 +50,19 @@ import numpy as np
 try:
     import tkinter  # noqa: F401
 except ModuleNotFoundError:  # entorno sin Tk: sustitutos mínimos
+    # cualquier nombre que el programa tome de tkinter (tk.Canvas, ttk.Frame…) es
+    # un sustituto vacío: solo hace falta para definir las clases de la interfaz
+    def _sustituto(name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return object
+
     tk = types.ModuleType("tkinter")
-    tk.Tk = tk.Toplevel = tk.Canvas = object
+    tk.__getattr__ = _sustituto
     tk.TclError = Exception
     for name in ("filedialog", "messagebox", "ttk", "font"):
         mod = types.ModuleType("tkinter." + name)
+        mod.__getattr__ = _sustituto
         setattr(tk, name, mod)
         sys.modules["tkinter." + name] = mod
     sys.modules["tkinter"] = tk

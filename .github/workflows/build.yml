@@ -89,6 +89,13 @@ jobs:
       - name: Licencias de terceros
         run: python generar_licencias.py
 
+      - name: Versión del programa (VERSION de familias_core.py)
+        shell: bash
+        run: |
+          VERSION=$(python -c "import familias_core; print(familias_core.VERSION)")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Versión: $VERSION"
+
       - name: Compilar con Nuitka (Windows)
         run: >
           python -m nuitka --onefile --mingw64 --assume-yes-for-downloads
@@ -100,7 +107,7 @@ jobs:
           --include-data-files=LICENCIAS_TERCEROS.txt=LICENCIAS_TERCEROS.txt
           --include-data-files=icono.png=icono.png
           --windows-icon-from-ico=icono.ico
-          --product-name="Familias de discontinuidades" --file-version=1.0
+          --product-name="Familias de discontinuidades" --file-version=${{ env.VERSION }}
           --copyright="(c) 2026 FGBASTANTE"
           --output-filename=FamiliasDiscontinuidades.exe
           --output-dir=dist familias_discontinuidades.py

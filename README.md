@@ -39,7 +39,7 @@ requiere instalar Python. También puede ejecutarse desde el código fuente (vé
 | `generar_licencias.py` | Genera `LICENCIAS_TERCEROS.txt` para los ejecutables. |
 | `icono.ico`, `icono.png` | Icono del programa. |
 | `docs/img/` | Capturas de este documento. |
-| `.github/workflows/` | Compilación con Nuitka (`build.yml`) y publicación de versiones (`publicar.yml`). |
+| `.github/workflows/` | Pruebas automáticas (`pruebas.yml`), compilación con Nuitka (`build.yml`) y publicación de versiones (`publicar.yml`). |
 | `README.md` | Este documento. |
 | `CITATION.cff` | Datos para citar el repositorio (GitHub los muestra en «Cite this repository»). |
 | `LICENSE.txt` | Licencia PolyForm Noncommercial 1.0.0. |
